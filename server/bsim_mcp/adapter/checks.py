@@ -392,6 +392,10 @@ def check_setup(model: Model, categories: set[str]) -> list[dict]:
     elif not re.search(r"2013|20[2-9]\d", name):
         out.add("advarsel", "vejrfil", f"Vejrfilen '{name}' ser ud til at være en ældre DRY. Vejledningerne kræver nyeste DRY (DRY2013).",
                 next(iter(G.WEATHER_REF[c] for c in categories)))
+    co2 = model.outdoor_co2()
+    if abs(co2 - G.CO2_OUTDOOR_PPM) > 0.5:
+        out.add("advarsel", "CO₂ ude", f"Udeniveauet for CO₂ er {co2:g} ppm (værdien fra BSim 7.16-modeller). Vejledningernes "
+                f"grænser og nye BSim-modeller bruger {G.CO2_OUTDOOR_PPM} ppm.", G.CO2_REF["erhverv"], "SITE/co2 = 400")
     p = model.project()
     start, end = p.get("start", ""), p.get("end", "")
     if not (start.endswith(".1.1") and end.endswith(".12.31")):
@@ -472,12 +476,15 @@ def check_results(results, model: Model, zone: ZoneInfo, room_type: str, klass: 
         notes.append(f"Uge {', '.join(map(str, sorted(holiday)))} er taget ud af brugstiden, og tolerancen er nedsat "
                      "med 8 og 3 timer pr. uge. Vejledningerne anbefaler også at vise resultatet med hele sommeren.")
     if "Co2" in cols and r.category != "bolig" and occ:
-        # The guidelines' limits assume 400 ppm outdoors; BSim's outdoor level may differ (350 ppm seen),
-        # so the limit is applied as the excess over the zone's lowest value (= outdoor level).
+        # The limits are stated at 400 ppm outdoors. Models from BSim 7.16 use 350 (SITE/co2), so the
+        # limit is applied as the excess over the model's own outdoor level.
         limit = G.CO2_MAX_PPM[(r.category, r.klass)]
         allvals = cols["Co2"].values
-        outdoor = min(allvals) if allvals else 400.0
+        outdoor = model.outdoor_co2()
         excess = limit - G.CO2_OUTDOOR_PPM
+        if abs(outdoor - G.CO2_OUTDOOR_PPM) > 0.5:
+            notes.append(f"Modellen bruger {outdoor:g} ppm ude (SITE/co2, som i BSim 7.16); grænsen er brugt som "
+                         f"{excess} ppm over ude. Sæt SITE/co2 = 400 for at regne som vejledningen.")
         co2 = [v for t, v in zip(results.times, allvals) if in_use(t)]
         if co2:
             n_over = sum(1 for v in co2 if v - outdoor > excess)

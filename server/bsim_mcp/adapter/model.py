@@ -255,6 +255,14 @@ class Model:
         site = next(iter(self.objects("SITE")), None)
         return field_text(site, "weather_file") if site is not None else ""
 
+    def outdoor_co2(self) -> float:
+        """Outdoor CO2 in ppm: SITE/co2, or BSim's default 400 when it is 0 or missing
+        (Site::Co2Cons, DISMDL/SIT2.h:153; std_co2 = 400, SIT2.cpp:589). Models from BSim 7.16
+        carry 350, and the value is kept when such a model is saved in a newer version."""
+        site = next(iter(self.objects("SITE")), None)
+        v = _num(field_text(site, "co2")) if site is not None else None
+        return v if v and v > 0 else 400.0
+
     def location(self) -> dict:
         loc = next(iter(self.objects("LOCATION")), None)
         if loc is None:

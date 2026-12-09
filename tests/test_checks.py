@@ -35,7 +35,7 @@ def test_office2_broken_references_are_found():
     assert f["personer"]["status"] == "fejl" and "people_type = $" in f["personer"]["fund"]
     assert f["ventilation"]["status"] == "fejl" and "RECOVERING_UNIT" in f["ventilation"]["fund"]
     assert d["zoner"][0]["nøgletal"]["belysning_W_m2"] == pytest.approx(8.6, abs=0.1)
-    assert {x["tjek"] for x in d["opsætning"]} == {"vejrfil", "periode"}
+    assert {x["tjek"] for x in d["opsætning"]} == {"vejrfil", "periode", "CO₂ ude"}
 
 
 def test_testroom_findings_and_missing_room_types():
@@ -94,3 +94,12 @@ def test_real_run_check_results(real_cli, tmp_path):
     z = d["zoner"][0]
     assert z["variabel"] == "TopMean" and z["perioder"]["apr-okt"]["tilladt"] == [76, 16]
     assert "co2" not in z  # no persons in the zone, so no usage time to judge CO2 in
+
+
+def test_outdoor_co2_from_site():
+    m = Model.load(V8)
+    assert m.outdoor_co2() == 350  # carried over from an older model
+    d = server.check_model(str(V8), {"ThermalZone183": "kontor"})
+    assert any(f["tjek"] == "CO₂ ude" and "SITE/co2" in f["ret"] for f in d["opsætning"])
+    m.set_value("/DIS2/SITE/co2", "0")
+    assert m.outdoor_co2() == 400  # BSim's default

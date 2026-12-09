@@ -62,8 +62,9 @@ En overskridelse er en **fejl i forhold til vejledningen**, ikke nødvendigvis e
   i disse felter.
 - **Brugstid** = timer med personer i zonen (fra personsystemets skema). Uden personer kan
   brugstiden ikke vurderes, og alle timer tælles.
-- **CO₂:** Grænserne er angivet ved 400 ppm ude. BSim's udeniveau kan være anderledes (fx 350 ppm),
-  så grænsen anvendes som overskud over udeniveauet.
+- **CO₂ ude:** Grænserne er angivet ved 400 ppm ude. Modeller lavet i BSim 7.16 har 350 ppm i
+  `SITE/co2`. Det er rettet fra 7.23, men værdien følger med, når en gammel model gemmes i en ny
+  version. Tjekket advarer, og grænsen anvendes som overskud over modellens eget udeniveau.
 - **Ikke dækket af vejledningerne:** faglokaler, idræt, musik og SFO (skole) samt infiltration og
   lufttæthed (erhverv). Sig det, i stedet for at finde på et krav.
 - **Robusthed** (DRY 2050, intensiv brug) og **dagslys** kontrolleres ikke af værktøjet.

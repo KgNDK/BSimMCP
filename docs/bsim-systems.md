@@ -265,3 +265,11 @@ følgende:
   dag der er 1, er kun bekræftet via help, ikke i koden: UNCONFIRMED (SIT2.cpp:153-167).
 - Enheden på `inlet_air_hum` (kg/kg eller g/kg) er UNCONFIRMED. Det samme gælder mapningen
   glødelampe/lysstofrør for `light_type` 0 og 1.
+
+## 7. CO₂ ude (SITE/co2)
+
+Udeniveauet for CO₂ er `SITE/co2` i ppm. Er værdien 0 eller mangler den, bruges `Site::std_co2 = 400`
+(DISMDL/SIT2.h:153, SIT2.cpp:589, TSBI5/SIMBUILD.CPP:527). Ifølge Mikkel gemte modeller fra BSim 7.16
+350 ppm. Det er rettet fra 7.23, så nye modeller lavet i 8.26 bruger 400 ppm. En gammel model, der gemmes i
+en ny version, beholder dog 350, fx `examples/Testroom_8.26.12.1.bsimxml` og `Office2.disxml`.
+`check_model` advarer, og `check_results` bruger modellens eget udeniveau.
