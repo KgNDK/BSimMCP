@@ -96,7 +96,14 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - `skills/bsim-modelling/SKILL.md` indeholder grundregler, arbejdsgang (beskriv → ændr kopi → simulér → sammenlign), modellens opbygning med rettelserne fra checkpoints, `set_value`-regler, resultater og faldgruber.
 - `tests/test_skills.py` tjekker, at alle skills har frontmatter, og at hvert værktøj, de nævner, findes i serveren.
 
-### Fase 8 – Installation (i gang)
+### Fase 8 – Installation ✅
 - README er skrevet færdig: installation, eksempler, sikkerhed, værktøjer, skills, fejlfinding og dokumentation.
 - Kontrakttests mod BSimCLI er mærket `@pytest.mark.bsim` (springes over uden BSIM_CLI_PATH).
-- Push venter på afklaring: GitHub-repoet KgNDK/BSimMCP er **offentligt** og tomt.
+- Pushet til det offentlige repo KgNDK/BSimMCP efter aftale.
+- CHECKPOINT 4 godkendt (2026-12-09): Pluginnet blev installeret fra GitHub i en frisk session og løste en opgave fra ende til anden: tjek → ret i kopi → simulér begge → tabel og graf.
+
+### Rettelser efter CHECKPOINT 4
+- `check_results` melder `varme`, når rummet ligger > 2 °C under varmesætpunktet i mindst 50 timer med varme. Den tæller, hvor mange af timerne varmen gav al den effekt, BSim stiller til rådighed (udekompenseret, `SIMREG.CPP:401-410`). Det forklarer ThermalZone183 i Testroom: 1 kW (60 W/m²) giver ca. 0,8 kW ved vinterens udetemperaturer, og rummet når ned på −2 °C.
+- Uden personer er brugstiden ukendt. Perioderne får status `ikke vurderet` uden tilladte timer, så "højst 100" ikke vises misvisende.
+- Fejlen "ingen personer" har nu en kilde.
+- README og skills beder om den fulde sti til modellen i stedet for at søge på disken.

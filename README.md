@@ -43,8 +43,10 @@ Første gang installerer uv selv Python-afhængighederne (`mcp`, `lxml`). Det ta
 
 ## Eksempler på opgaver
 
-- "Beskriv modellen C:\...\Kontor.bsimxml"
-- "Tjek modellen mod branchevejledningen. ThermalZone1 er et klasselokale, ThermalZone2 et kontor."
+Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højreklik → *Kopiér som sti*.
+
+- "Beskriv modellen C:\Projekter\Skole\Kontor.bsimxml"
+- "Tjek C:\Projekter\Skole\Kontor.bsimxml mod branchevejledningen. ThermalZone1 er et klasselokale, ThermalZone2 et kontor."
 - "Sæt varmesætpunktet til 21 °C, simulér begge versioner og sammenlign varmeforbruget"
 - "Hvor mange timer er der over 26 og 27 °C i brugstiden?"
 - "Vis en varighedskurve for operativ temperatur og månedligt varmeforbrug"
@@ -73,7 +75,7 @@ Første gang installerer uv selv Python-afhængighederne (`mcp`, `lxml`). Det ta
 | `results_series` | Kompakte serier til grafer: pr. måned, pr. dag, typisk døgn, varighedskurve eller op til to ugers timer |
 | `export_results` | Skriver timeværdierne som en ren CSV i kørselsmappen (til Excel og egne scripts) |
 | `check_model` | Tjekker indstillinger pr. zone mod branchevejledningerne for indeklima (nybyggeri/renovering og skoler) og finder åbenlyse modelfejl |
-| `check_results` | Overtemperatur (TopMean) og CO₂ i brugstiden mod vejledningernes grænser |
+| `check_results` | Overtemperatur (TopMean) og CO₂ i brugstiden mod vejledningernes grænser. Finder også varme, der ikke kan holde sætpunktet |
 
 ## Skills
 

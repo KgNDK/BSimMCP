@@ -14,9 +14,11 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 
 1. **Inputmodellen ændres aldrig.** `set_value` skriver `model__v2.<ext>`, `__v3`, … og
    `run_simulation` simulerer en kopi i `runs/`. Sig til brugeren, hvilken fil der er ny.
-2. **Gæt ikke på felter.** Slå op med `get_element` eller `xpath_query`, før du ændrer noget, og vis
+2. **Brug den fulde sti.** Er stien forkortet eller kun et filnavn, så spørg efter den. Søg ikke på
+   disken, for der ligger ofte flere kopier af samme model.
+3. **Gæt ikke på felter.** Slå op med `get_element` eller `xpath_query`, før du ændrer noget, og vis
    den gamle værdi.
-3. **Svar kort:** konklusion, nøgletal og filstier. Vis aldrig rå tidsserier.
+4. **Svar kort:** konklusion, nøgletal og filstier. Vis aldrig rå tidsserier.
 
 ## Typisk arbejdsgang
 
