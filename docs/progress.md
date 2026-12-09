@@ -72,4 +72,6 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 
 - **Opfølgning: egne resultatlister uden BSim.** Kataloget med 137 variabler er hentet fra `TS97STAT.CPP` og tjekket mod `.g97` og en rigtig kørsel. Det ligger i `docs/result-variables.md`. Værktøjet `list_result_variables` er nyt. `variables` valideres før kørslen med forslag til rettelser. Fundet: vejrobjektet hedder `[Outdoor]`, og vejledningen staver flere navne forkert (Tzfloor, SkyTemp, ...). Tests: 87 grønne.
 
+- **Opfølgning: datapræsentation.** Værktøjerne `results_series` (month/day/profile/duration/hours, højst 2 uger rå timer og 8 objekter) og `export_results` (CSV) er nye. Det samme er skills'ene `bsim-resultater` og `bsim-grafer`. Tests: 94 grønne.
+
 **Dag 1 (fase 1–5) er gennemført.**

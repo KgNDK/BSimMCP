@@ -141,3 +141,139 @@ def summarize(results: Results, variable: str | None = None, obj: str | None = N
     if skipped:
         out["other_objects"] = sorted(skipped)
     return out
+
+
+# ---- compact series for charts -------------------------------------------------------
+
+AGGREGATES = ("month", "day", "profile", "duration", "hours")
+MAX_HOURS = 336  # two weeks of raw hours at most
+DURATION_POINTS = 50
+
+
+def _select(results: Results, variable: str, objects: list[str] | None) -> list[Column]:
+    cols = [c for c in results.columns if c.variable.lower() == variable.lower()]
+    if objects:
+        wanted = {o.lower() for o in objects}
+        cols = [c for c in cols if c.object.lower() in wanted]
+    if not cols:
+        raise ResultsError(f"No column for variable '{variable}'"
+                           + (f" and objects {objects}" if objects else "")
+                           + f". Variables: {', '.join(results.variables())}")
+    return cols
+
+
+def _r(x: float) -> float:
+    return round(x, 2)
+
+
+def _groups(results: Results, key) -> list[tuple[object, list[int]]]:
+    out: dict = {}
+    for i, t in enumerate(results.times):
+        out.setdefault(key(t), []).append(i)
+    return list(out.items())
+
+
+def _agg(col: Column, idx: list[int]) -> dict:
+    v = [col.values[i] for i in idx]
+    if col.kind == "power":
+        return {"kWh": round(sum(v), 1)}
+    if col.kind == "temperature":
+        return {"mean": _r(sum(v) / len(v)), "min": _r(min(v)), "max": _r(max(v))}
+    return {"mean": round(sum(v) / len(v), 4)}
+
+
+def _parse_date(s: str) -> tuple[int, int, int]:
+    try:
+        y, m, d = (int(p) for p in s.strip().split("-"))
+        return y, m, d
+    except ValueError as e:
+        raise ResultsError(f"Date '{s}': use YYYY-MM-DD") from e
+
+
+def series(results: Results, variable: str, objects: list[str] | None = None, aggregate: str = "month",
+           month: int | None = None, start: str | None = None, end: str | None = None,
+           thresholds=DEFAULT_THRESHOLDS) -> dict:
+    """Short, chart-ready series for one variable and one or more objects.
+
+    month    -> one row per month (kWh for kW, mean/min/max for °C)
+    day      -> one row per day (optionally within `month`)
+    profile  -> mean per hour of day 1-24 (optionally within `month`): a typical day
+    duration -> sorted values (duration curve) sampled at 50 points, plus hours above thresholds
+    hours    -> raw hourly values from `start` to `end` (YYYY-MM-DD), at most 336 hours
+    """
+    if aggregate not in AGGREGATES:
+        raise ResultsError(f"aggregate must be one of {', '.join(AGGREGATES)}")
+    cols = _select(results, variable, objects)
+    idx_all = [i for i, t in enumerate(results.times) if month is None or t[1] == month]
+    if not idx_all:
+        raise ResultsError(f"No hours in month {month}")
+    out: dict = {"variable": cols[0].variable, "unit": cols[0].unit, "aggregate": aggregate}
+    if month:
+        out["month"] = month
+    data: dict = {}
+    if aggregate in ("month", "day"):
+        key = (lambda t: t[1]) if aggregate == "month" else (lambda t: f"{t[1]:02d}-{t[2]:02d}")
+        keep = set(idx_all)
+        sub = [(k, [i for i in ix if i in keep]) for k, ix in _groups(results, key)]
+        sub = [(k, ix) for k, ix in sub if ix]
+        out["x"] = [k for k, _ in sub]
+        for c in cols:
+            rows = [_agg(c, ix) for _, ix in sub]
+            data[c.object] = {f: [r[f] for r in rows] for f in rows[0]}
+    elif aggregate == "profile":
+        out["x"] = list(range(1, 25))
+        hours: dict[int, list[int]] = {}
+        for i in idx_all:
+            hours.setdefault(results.times[i][3], []).append(i)
+        for c in cols:
+            data[c.object] = [_r(sum(c.values[i] for i in hours[h]) / len(hours[h])) if h in hours else None
+                              for h in out["x"]]
+    elif aggregate == "duration":
+        n = len(idx_all)
+        pos = sorted({round(k * (n - 1) / (DURATION_POINTS - 1)) for k in range(DURATION_POINTS)})
+        out["x_hours"] = [p + 1 for p in pos]
+        for c in cols:
+            v = sorted((c.values[i] for i in idx_all), reverse=True)
+            entry = {"values": [_r(v[p]) for p in pos]}
+            if c.kind == "temperature":
+                entry["hours_above"] = {f"{t:g}": sum(1 for x in v if x > t) for t in thresholds}
+            data[c.object] = entry
+    else:  # hours
+        if not start:
+            raise ResultsError("aggregate='hours' needs start (and end) as YYYY-MM-DD")
+        s, e = _parse_date(start), _parse_date(end or start)
+        ix = [i for i, t in enumerate(results.times) if s <= t[:3] <= e]
+        if not ix:
+            raise ResultsError(f"No hours between {start} and {end or start}")
+        if len(ix) > MAX_HOURS:
+            raise ResultsError(f"{len(ix)} hours asked for; at most {MAX_HOURS} (two weeks). "
+                               "Use 'day' or 'profile' for longer periods")
+        out["x"] = [f"{results.times[i][1]:02d}-{results.times[i][2]:02d} {results.times[i][3]:02d}" for i in ix]
+        for c in cols:
+            data[c.object] = [_r(c.values[i]) for i in ix]
+    out["objects"] = data
+    return out
+
+
+def export_csv(results: Results, target: Path, variables: list[str] | None = None,
+               objects: list[str] | None = None) -> dict:
+    """Write a clean CSV (UTF-8, decimal point, ISO time) for Excel/plotting. Never overwrites."""
+    cols = results.columns
+    if variables:
+        v = {x.lower() for x in variables}
+        cols = [c for c in cols if c.variable.lower() in v]
+    if objects:
+        o = {x.lower() for x in objects}
+        cols = [c for c in cols if c.object.lower() in o]
+    if not cols:
+        raise ResultsError("No columns matched")
+    target = Path(target)
+    if target.exists():
+        raise ResultsError(f"{target} exists already")
+    with target.open("w", encoding="utf-8-sig", newline="") as f:
+        f.write(",".join(["time"] + [f'"{c.name}"' for c in cols]) + "\n")
+        for i, t in enumerate(results.times):
+            # BSim hour 1-24 = the hour ending at that time; written as its start, hour 0-23
+            f.write(f"{t[0]:04d}-{t[1]:02d}-{t[2]:02d}T{t[3] - 1:02d}:00," +
+                    ",".join(f"{c.values[i]:g}" for c in cols) + "\n")
+    return {"path": str(target), "columns": len(cols), "rows": results.hours}

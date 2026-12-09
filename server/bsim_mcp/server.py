@@ -8,7 +8,8 @@ from mcp.server.mcpserver import MCPServer
 
 from bsim_mcp.adapter import cli, variables
 from bsim_mcp.adapter.model import Model, ModelError, decode_options
-from bsim_mcp.adapter.results import DEFAULT_THRESHOLDS, ResultsError, read_results, summarize
+from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
+                                     summarize)
 
 mcp = MCPServer("bsim")
 
@@ -215,7 +216,7 @@ def get_simulation_status(run_dir: str) -> dict:
 def _run_answer(d: dict) -> dict:
     out = {"ok": d.get("status") in ("OK", "RUNNING"), **{k: v for k, v in d.items() if k != "outputs"}}
     if d.get("status") == "OK":
-        out["next"] = "summarize_results(run_dir) for key figures per zone"
+        out["next"] = "summarize_results(run_dir) for key figures; results_series for charts"
     return out
 
 
@@ -243,6 +244,48 @@ def summarize_results(run_dir: str, variable: str | None = None, object: str | N
     if not s["objects"]:
         s["note"] = "nothing matched; check variable/object against 'variables' and 'other_objects'"
     return {"ok": True, **s}
+
+
+MAX_SERIES_OBJECTS = 8
+
+
+@mcp.tool()
+def results_series(run_dir: str, variable: str, objects: list[str] | None = None, aggregate: str = "month",
+                   month: int | None = None, start: str | None = None, end: str | None = None,
+                   thresholds_c: list[float] | None = None) -> dict:
+    """Chart-ready series of one variable (e.g. 'Top', 'qHeating', 'ExtTmp') from a finished run.
+    aggregate: 'month' (12 rows: kWh for kW, mean/min/max for °C), 'day' (one row per day, use
+    month= to limit), 'profile' (mean per hour of day 1-24 = typical day, month= optional),
+    'duration' (duration curve, 50 points, plus hours above thresholds), 'hours' (raw hourly
+    values from start to end, YYYY-MM-DD, at most two weeks). objects: zone ids etc.; default
+    all objects that have the variable (at most 8)."""
+    try:
+        results = read_results(cli.find_results(Path(run_dir).expanduser()))
+        thresholds = tuple(thresholds_c) if thresholds_c else DEFAULT_THRESHOLDS
+        s = series(results, variable, objects, aggregate, month, start, end, thresholds)
+    except (FileNotFoundError, ResultsError) as e:
+        return _error(e)
+    names = list(s["objects"])
+    if len(names) > MAX_SERIES_OBJECTS:
+        s["objects"] = {k: s["objects"][k] for k in names[:MAX_SERIES_OBJECTS]}
+        s["more_objects"] = names[MAX_SERIES_OBJECTS:]
+    return {"ok": True, **s}
+
+
+@mcp.tool()
+def export_results(run_dir: str, variables: list[str] | None = None, objects: list[str] | None = None,
+                   name: str | None = None) -> dict:
+    """Write the hourly results as a clean CSV (UTF-8, decimal point, ISO time, one column per
+    'Var(Object)unit') into the run folder, for Excel or plotting scripts. Filter with variables
+    (e.g. ['Top']) and objects. Returns the path only; the data is not returned."""
+    try:
+        res_path = cli.find_results(Path(run_dir).expanduser())
+        target = res_path.parent / (name or f"{res_path.stem}_export.csv")
+        if target.suffix.lower() != ".csv":
+            target = target.with_suffix(".csv")
+        return {"ok": True, **export_csv(read_results(res_path), target, variables, objects)}
+    except (FileNotFoundError, ResultsError) as e:
+        return _error(e)
 
 
 def main() -> None:
