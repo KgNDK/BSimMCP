@@ -175,3 +175,6 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - `list_runs` og `clean_runs` (`adapter/housekeeping.py`). Der ryddes kun i mapper med pluginets markører (`run.json` med status/exit_code, `variation.json` med models/runs, `search.json` med xpaths/evaluations). Kørende eller netop ændrede mapper (10 min) springes over, og `dry_run=True` er standard.
 - Aktivitet måles på filtider, ikke mappetider (en sletning ændrer mappens tid). For variationer og søgninger tæller kun spec, `runs/` og `models/`, så nyskrevne resultattabeller og rapporter ikke blokerer.
 - Verificeret på en kopi af brugerens Baseline-variation: 490 overflødige genkørsler (351 MB) og rå logfiler blev fjernet, 395 → 33 MB, og `variation_results` gav samme resultat før og efter.
+
+## Version 0.3.0 (2026-12-09)
+- Udgivet med faserne 1–7 ovenfor: kopiér/fjern objekter, skemaer, målsøgning og Pareto, vejrfil og periode, konstruktioner fra databasen, Word-rapport og oprydning.

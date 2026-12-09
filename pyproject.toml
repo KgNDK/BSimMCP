@@ -1,6 +1,6 @@
 [project]
 name = "bsim-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server that lets Claude read, change and simulate BSim models via BSimCLI"
 readme = "README.md"
 requires-python = ">=3.11"
