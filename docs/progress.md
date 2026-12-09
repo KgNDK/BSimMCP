@@ -218,3 +218,9 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - `ElicitationResult[T] | None` genkendes ikke som union, så et nej bliver en værktøjsfejl. Annotationen skal være `ElicitationResult[T]` uden `| None`.
   - Når resolveren returnerer `None`, får værktøjet `AcceptedElicitation(data=None)`.
 - Testet i begge protokolversioner (`tests/test_housekeeping.py`).
+
+## v0.4 fase 6 – strukturerede svar
+- Alle værktøjer sender svaret som `structuredContent` og har et `outputSchema`. Som standard er det et åbent objekt (`dict[str, Any]`).
+- `server/bsim_mcp/schemas.py` har præcise skemaer som TypedDict med `extra="allow"` for `bsim_info`, `list_zones`, `get_simulation_status`, `summarize_results`, `get_variation_status`, `find_value_status`/`find_value` og `list_runs`. Kun felter, der altid kommer ved succes, er påkrævede. TypedDict er valgt frem for BaseModel, fordi en model tilføjer manglende valgfrie felter som `null`.
+- Verificeret mod rigtige svar fra en Office2-kørsel, variation og målsøgning: alle valideres, og intet felt forsvinder eller tilføjes. Protokoltesten tjekker, at `structuredContent` er lig tekstsvaret i begge protokolversioner.
+- `tool()` sætter returtypen på wrapperen (`__signature__` med `eval_str=True`) og `structured_output=True`. Python-funktionerne er uændrede.

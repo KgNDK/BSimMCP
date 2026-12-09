@@ -87,3 +87,40 @@ def test_stdio_transport():
             return len(tools.tools), r
     n, r = anyio.run(main)
     assert n == len(server.TOOL_KINDS) and not r.is_error
+
+
+# ---- structured output ----
+
+PRECISE = {"bsim_info", "list_zones", "get_simulation_status", "summarize_results", "get_variation_status",
+           "find_value_status", "find_value", "list_runs"}
+
+
+def test_every_tool_has_an_output_schema():
+    tools = call(lambda c: c.list_tools()).tools
+    for t in tools:
+        s = t.output_schema
+        assert s and s["type"] == "object" and s.get("additionalProperties", True) is not False, t.name
+        assert bool(s.get("properties")) == (t.name in PRECISE), t.name
+        assert "ok" in s.get("required", ["ok"]), t.name
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_structured_content_is_the_answer(mode, tmp_path):
+    rd = tmp_path / "runs" / "Testroom_x"
+    rd.mkdir(parents=True)
+    (rd / "Testroom_res.txt").write_bytes((Path(__file__).parent / "data" / "results_48h_Testroom.txt").read_bytes())
+    (rd / "run.json").write_text(json.dumps({"ok": True, "status": "OK", "exit_code": 0, "run_dir": str(rd)}),
+                                 encoding="utf-8")
+    calls = [("list_zones", {"path": str(EXAMPLES / "Office2.disxml")}),
+             ("describe_model", {"path": str(EXAMPLES / "Office2.disxml")}),
+             ("get_simulation_status", {"run_dir": str(rd)}),
+             ("get_simulation_status", {"run_dir": str(tmp_path / "nope")}),  # ok: false is an answer here
+             ("summarize_results", {"run_dir": str(rd)}),
+             ("list_runs", {"folder": str(tmp_path)})]
+
+    async def f(c):
+        return [await c.call_tool(n, a) for n, a in calls]
+    for (name, _), r in zip(calls, call(f, mode)):
+        assert not r.is_error, (name, r)
+        assert r.structured_content == json.loads(r.content[0].text), name
+    assert call(f, mode)[3].structured_content["ok"] is False

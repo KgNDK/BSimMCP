@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import functools
-from typing import Annotated
+import inspect
+from typing import Annotated, Any
 import json
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from bsim_mcp import schemas as SC
 from bsim_mcp.adapter import checks, cli, guidelines, variables
 from bsim_mcp.adapter import variation as pv
 from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
@@ -73,10 +75,12 @@ def _raise_on_failure(name: str, out):
     return out
 
 
-def tool(kind: str, title: str, name: str | None = None, errors: bool = True):
+def tool(kind: str, title: str, name: str | None = None, errors: bool = True, output=None):
     """Register a function as an MCP tool with its title and annotations. The function itself is
     returned unchanged, so Python callers (tests, report.py) still get the {'ok': ...} dict.
-    errors=False: 'ok: false' is an answer, not a failed call (e.g. the status of a failed run)."""
+    errors=False: 'ok: false' is an answer, not a failed call (e.g. the status of a failed run).
+    output: a schema from schemas.py; default an open object. Either way the answer is also sent
+    as structuredContent."""
     def register(fn):
         tool_name = name or fn.__name__
         check = _raise_on_failure if errors else (lambda _n, out: out)
@@ -88,8 +92,11 @@ def tool(kind: str, title: str, name: str | None = None, errors: bool = True):
             @functools.wraps(fn)
             def wrapper(*a, **kw):
                 return check(tool_name, fn(*a, **kw))
+        returns = output or dict[str, Any]
+        wrapper.__annotations__ = {**fn.__annotations__, "return": returns}
+        wrapper.__signature__ = inspect.signature(fn, eval_str=True).replace(return_annotation=returns)
         TOOL_KINDS[tool_name] = kind
-        mcp.tool(name=tool_name, title=title,
+        mcp.tool(name=tool_name, title=title, structured_output=True,
                  annotations=ToolAnnotations(title=title, **KIND_ANNOTATIONS[kind]))(wrapper)
         return fn
     return register
@@ -129,7 +136,7 @@ def _zone_summary(z) -> dict:
     return out
 
 
-@tool("read", "BSim-installation")
+@tool("read", "BSim-installation", output=SC.BsimInfo)
 def bsim_info() -> dict:
     """Check the connection to BSim: returns the BSimCLI.exe path (from BSIM_CLI_PATH) and the BSim version."""
     try:
@@ -182,7 +189,7 @@ def describe_model(path: str) -> dict:
     }
 
 
-@tool("read", "Zoner")
+@tool("read", "Zoner", output=SC.ListZones)
 def list_zones(path: str) -> dict:
     """Thermal zones of a BSim model with their rooms (floor area, net volume) and systems
     (heating, lighting, people, venting, ventilation, shading; active or not)."""
@@ -324,7 +331,7 @@ _run_simulation_mcp.__doc__ = run_simulation.__doc__ + (
 tool("run", "Simulér model", name="run_simulation")(_run_simulation_mcp)
 
 
-@tool("read", "Status for simulering", errors=False)
+@tool("read", "Status for simulering", errors=False, output=SC.SimulationStatus)
 def get_simulation_status(run_dir: str) -> dict:
     """Status of a simulation started with run_simulation: RUNNING (with elapsed seconds),
     or the finished result (OK or the BSimCLI error with its reason)."""
@@ -341,7 +348,7 @@ def _run_answer(d: dict) -> dict:
     return out
 
 
-@tool("read", "Nøgletal")
+@tool("read", "Nøgletal", output=SC.SummarizeResults)
 def summarize_results(run_dir: str, variable: str | None = None, object: str | None = None,
                       thresholds_c: list[float] | None = None) -> dict:
     """Key figures from a finished simulation (run folder or results file): per zone and variable
@@ -1002,7 +1009,7 @@ _run_variation_mcp.__doc__ = run_variation.__doc__ + (
 tool("run", "Kør parametervariation", name="run_variation")(_run_variation_mcp)
 
 
-@tool("read", "Status for variation")
+@tool("read", "Status for variation", output=SC.VariationStatus)
 def get_variation_status(variation_dir: str) -> dict:
     """Progress of a variation: counts per status (OK, RUNNING, QUEUED, NOT_RUN, failures,
     INTERRUPTED if the server stopped mid-run: run_variation again continues), estimated minutes
@@ -1128,10 +1135,10 @@ async def _find_value_mcp(path: str, xpath: str | list[str], low: float, high: f
 
 _find_value_mcp.__doc__ = find_value.__doc__ + (
     " While it waits it sends progress (rounds); cancelling the call stops the search; stop(dir) too.")
-tool("run", "Målsøgning", name="find_value")(_find_value_mcp)
+tool("run", "Målsøgning", name="find_value", output=SC.SearchStatus)(_find_value_mcp)
 
 
-@tool("read", "Status for målsøgning")
+@tool("read", "Status for målsøgning", output=SC.SearchStatus)
 def find_value_status(search_dir: str, wait_seconds: float = 0) -> dict:
     """Progress or result of a find_value search: state (running/done/error), every tested
     value with its results, and the result (value, model, results) when done."""
@@ -1237,7 +1244,7 @@ def stop(folder: str) -> dict:
 
 # ---- housekeeping ----------------------------------------------------------------------------------
 
-@tool("read", "Kørsler og pladsforbrug")
+@tool("read", "Kørsler og pladsforbrug", output=SC.ListRuns)
 def list_runs(folder: str) -> dict:
     """The plugin's runs, variations and searches under a folder (e.g. the model's folder), largest
     first: kind, status, age in days (newest file), size, the size of BSim's raw binary logs
