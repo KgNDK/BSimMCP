@@ -170,3 +170,8 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - Nye afhængigheder: python-docx (MIT) og matplotlib (PSF-baseret licens). Graferne er PNG; plotly kan ikke eksportere billeder uden kaleido/Chrome.
 - Gennemset visuelt (Word → PDF) for Office2 og brugerens Baseline med variation. Tal skrives med dansk decimalkomma og lister med " / ".
 - Observeret: én enkelt kørsel af Baseline gav NAN_RESULTS. `run_simulation` prøver ikke selv igen (det gør kun variationer), og rapporten afviser en sådan kørsel.
+
+## v0.3 fase 7 – oprydning
+- `list_runs` og `clean_runs` (`adapter/housekeeping.py`). Der ryddes kun i mapper med pluginets markører (`run.json` med status/exit_code, `variation.json` med models/runs, `search.json` med xpaths/evaluations). Kørende eller netop ændrede mapper (10 min) springes over, og `dry_run=True` er standard.
+- Aktivitet måles på filtider, ikke mappetider (en sletning ændrer mappens tid). For variationer og søgninger tæller kun spec, `runs/` og `models/`, så nyskrevne resultattabeller og rapporter ikke blokerer.
+- Verificeret på en kopi af brugerens Baseline-variation: 490 overflødige genkørsler (351 MB) og rå logfiler blev fjernet, 395 → 33 MB, og `variation_results` gav samme resultat før og efter.

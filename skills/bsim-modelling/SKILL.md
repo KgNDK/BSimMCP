@@ -103,6 +103,20 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
     måneder eller uger ændres direkte.
   - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
 
+## Oprydning
+
+Kørsler og især variationer fylder (en variation med 80 modeller og genkørsler kan fylde
+flere hundrede MB). `list_runs(mappe)` viser, hvad der ligger. `clean_runs(mappe, what=...)` kører
+altid først som prøve (`dry_run=true`): vis brugeren antal og MB, og slet kun (`dry_run=false`)
+efter et klart ja.
+
+- `raw`: BSim's binære logfiler (.g97/.s97). Pluginets værktøjer bruger dem ikke, men BSim's GUI
+  skal bruge dem for at vise resultaterne.
+- `stale`: gamle genkørsler i variationer og søgninger, som ikke længere bruges.
+- `all`: hele kørsels-, variations- og søgemapper. Brug `older_than_days`.
+
+Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i de mapper.
+
 ## Konstruktioner
 
 - `u_value` kan ikke sættes direkte. Den følger opbygningen, som BSimCLI henter fra databasen efter

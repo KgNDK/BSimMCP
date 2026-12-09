@@ -93,6 +93,8 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 | `variation_results` | Nøgletal pr. model med tidsfilter → Excel og Data Explorer-fil, min/median/maks og følsomhed (Spearman ρ) |
 | `find_value` / `find_value_status` | Målsøgning: den laveste eller højeste værdi af én parameter, der opfylder krav til resultaterne (fx timer over 27 °C ≤ 100), med parallelle simuleringer |
 | `variation_pareto` | Pareto-front i en variation: de modeller, der er bedst i kompromiset mellem to eller flere mål |
+| `list_runs` | Kørsler, variationer og søgninger i en mappe med status, alder og størrelse |
+| `clean_runs` | Frigør plads: rå BSim-logfiler, overflødige genkørsler eller hele mapper (viser først, hvad der slettes) |
 | `make_report` | Word-rapport (.docx) af en kørsel: model, skemaer, tjek, nøgletal, grafer og vurdering mod branchevejledningen, evt. med en variation |
 | `variation_pcp` | Interaktivt parallelkoordinatplot som én offline HTML-fil: filtrering på akserne eller med min/maks, histogrammer, tabeller over synlige løsninger og TOM-følsomhed (også for det filtrerede udsnit) |
 

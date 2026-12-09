@@ -1004,6 +1004,41 @@ def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: 
         return _error(e)
 
 
+# ---- housekeeping ----------------------------------------------------------------------------------
+
+@mcp.tool()
+def list_runs(folder: str) -> dict:
+    """The plugin's runs, variations and searches under a folder (e.g. the model's folder), largest
+    first: kind, status, age in days (newest file), size, the size of BSim's raw binary logs
+    (raw_mb) and of superseded re-runs inside variations/searches (stale_runs, stale_mb). 'busy'
+    marks folders that are running or changed in the last 10 minutes; clean_runs leaves them alone."""
+    from bsim_mcp.adapter import housekeeping as H
+    try:
+        d = H.listing(folder)
+    except (H.HousekeepingError, OSError) as e:
+        return _error(e)
+    rows = d.pop("items")
+    return {"ok": True, **d, "items": rows[:40], **({"note": f"showing the 40 largest of {len(rows)}"}
+                                                   if len(rows) > 40 else {})}
+
+
+@mcp.tool()
+def clean_runs(folder: str, what: str = "raw", older_than_days: float = 0, dry_run: bool = True) -> dict:
+    """Free disk space in the plugin's own run, variation and search folders under folder. what:
+    'raw' = BSim's binary logs (.g97/.s97; the plugin's tools read only the _res.txt result file,
+    but BSim's GUI result viewer needs them), 'stale' = superseded re-runs inside variations and
+    searches (the spec no longer points at them), 'all' = whole run/variation/search folders.
+    older_than_days: only folders whose newest file is older. dry_run=True (default) only reports
+    what would be deleted and how much: show that to the user and get a yes before dry_run=False.
+    Only folders recognised by run.json/variation.json/search.json are touched; running or
+    recently changed ones are skipped; input models are never inside them."""
+    from bsim_mcp.adapter import housekeeping as H
+    try:
+        return {"ok": True, **H.clean(folder, what, older_than_days, dry_run)}
+    except (H.HousekeepingError, OSError) as e:
+        return _error(e)
+
+
 def main() -> None:
     mcp.run()
 
