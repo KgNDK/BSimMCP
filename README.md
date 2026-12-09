@@ -1,6 +1,6 @@
 # bsim-plugin
 
-Et Claude-plugin, der kan læse, ændre og simulere BSim-bygningsmodeller via BSimCLI. Det kan også tjekke modeller mod branchevejledningerne for indeklima. Pluginnet indeholder en MCP-server og fire skills.
+Et Claude-plugin, der kan læse, ændre og simulere BSim-bygningsmodeller via BSimCLI. Det kan også tjekke modeller mod branchevejledningerne for indeklima og køre parametervariationer med mange varianter parallelt. Pluginnet indeholder en MCP-server og fem skills.
 
 **Krav:**
 - Windows
@@ -50,6 +50,7 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 - "Sæt varmesætpunktet til 21 °C, simulér begge versioner og sammenlign varmeforbruget"
 - "Hvor mange timer er der over 26 og 27 °C i brugstiden?"
 - "Vis en varighedskurve for operativ temperatur og månedligt varmeforbrug"
+- "Lav en parametervariation på C:\Projekter\Skole\Kontor.bsimxml: infiltration 0,05–0,35, 1–11 personer og solafskærmning 0,2–0,8, 50 modeller. Hvad betyder mest for timer over 27 °C i brugstiden?"
 
 ## Sikkerhed for dine modeller
 
@@ -76,6 +77,10 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 | `export_results` | Skriver timeværdierne som en ren CSV i kørselsmappen (til Excel og egne scripts) |
 | `check_model` | Tjekker indstillinger pr. zone mod branchevejledningerne for indeklima (nybyggeri/renovering og skoler) og finder åbenlyse modelfejl |
 | `check_results` | Overtemperatur (TopMean) og CO₂ i brugstiden mod vejledningernes grænser. Finder også varme, der ikke kan holde sætpunktet |
+| `create_variation` | Parametervariation: bygger varianter af en basismodel ud fra fordelinger (interval, værdiliste, normal, tabel, udtryk) med Sobol-, tilfældig eller fuldfaktoriel sampling. Hver variant valideres |
+| `run_variation` | Simulerer varianterne parallelt i baggrunden (`workers`). Kan fortsættes; `.g97`/`.s97` slettes efter OK kørsel |
+| `get_variation_status` | Fremdrift, estimat og fejlede modeller med årsag |
+| `variation_results` | Nøgletal pr. model med tidsfilter → Excel og Data Explorer-fil, min/median/maks og følsomhed (Spearman ρ) |
 
 ## Skills
 
@@ -83,6 +88,7 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 - `bsim-tjek`: Tjek mod branchevejledningerne. Den spørger om rumtyper, kører `check_model` og `check_results` og viser fejl og advarsler med kilde og BSim-felt.
 - `bsim-resultater`: Nøgletal, overtemperatur, energi og sammenligning af varianter i klare tabeller med dansk talformat og faglige forbehold.
 - `bsim-grafer`: Vælger graftype efter spørgsmålet (månedssøjler, varighedskurve, typisk døgn, …), henter data med `results_series` og tegner grafen.
+- `bsim-parametervariation`: Oversætter "variér X og Y" til parametre, tester få modeller først, kører resten og præsenterer følsomheden. Erstatter Excel/AutoIt-løsningen BSim Parameter Variation.
 
 ## Fejlfinding
 
@@ -99,6 +105,7 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 - `docs/xml-structure.md`: modellens XML-struktur og skrivning.
 - `docs/bsim-systems.md`: systemfelternes enheder og skemalogik (fra BSim-kildekoden).
 - `docs/result-variables.md`: resultatvariabler og stavemåde.
+- `docs/parameter-variation.md`: parametervariation, og hvordan den svarer til det gamle Excel-ark og scriptet.
 - `docs/reference/`: BSimCLI-brugervejledning og tal fra branchevejledningerne med side og citat.
 - `docs/progress.md`: udviklingslog.
 

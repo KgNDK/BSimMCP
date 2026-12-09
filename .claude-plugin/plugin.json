@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "bsim-plugin",
   "displayName": "BSim",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Read, change and simulate BSim building models (STEP-XML) through BSimCLI. Windows only; needs a local BSim installation and BSIM_CLI_PATH.",
   "author": {
     "name": "Mikkel"

@@ -110,3 +110,14 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 
 ## Version 0.0.1 (2026-12-09)
 - Første version: 16 MCP-værktøjer, 4 skills, installeret og testet fra ende til anden ved CHECKPOINT 4.
+
+## Version 0.1.0: parametervariation (2026-12-09)
+- Erstatter BSim Parameter Variation (Excel + AutoIt + Python) med fire værktøjer: `create_variation`, `run_variation`, `get_variation_status` og `variation_results`. Skill: `bsim-parametervariation`. Spec og kilder: `docs/parameter-variation.md`.
+- Valg ved opstart:
+  - Parametre defineres som fordelinger.
+  - Sobol fra scipy (ikke Excel-arkets frø).
+  - `.g97`/`.s97` slettes efter OK kørsel. BSimCLI 8.26.12.1 sletter dem ikke selv (kontrolleret).
+- Fordelingerne giver præcis samme værdi pr. frø som eksemplerne i `Parameter_variation_formula_examples.xlsx` (testet kolonne for kolonne).
+- Parallel kørsel er testet med Testroom (4 samtidige = samme tid som 1) og med brugerens `Baseline.xml`. Én hængning ved opstart førte til forskudt start og en vagt, der bruger CPU-tid.
+- Databasen findes ud fra basismodellens mappe (ny `database_from` i `cli.start`).
+- Afhængigheder: scipy og openpyxl.
