@@ -33,6 +33,7 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
 | Hvornår kører systemerne? | `describe_schedules(path)` eller `describe_schedules(path, system)` |
 | Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
+| Anden opbygning (U-værdi) | `search_constructions(path, "21.10")`, `set_construction(path, "21.10.12", from_element="21.10.04")` |
 | Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
 | Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
 | Ekstra system eller skema | `copy_object(path, id, changes, attach_to, deep)` |
@@ -101,6 +102,16 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
   - En definition i delvise måneder, der overlapper ugerne, kan ikke udtrykkes. Så skal
     måneder eller uger ændres direkte.
   - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
+
+## Konstruktioner
+
+- `u_value` kan ikke sættes direkte. Den følger opbygningen, som BSimCLI henter fra databasen efter
+  sfb-koden. Skift opbygning med `set_construction`. Find kandidater med `search_constructions`
+  og sammenlign R (U ≈ 1 / (R + 0,17) for en ydervæg).
+- `list_constructions` viser lagene. Står der en note om, at databasen afviger, bruger BSimCLI
+  databasens værdier ved kørsel.
+- Vinduer og døre skiftes ikke her. Brug `set_value` på `WINDOOR/of_type` til et andet
+  COMPLETION_ELEMENT, der allerede findes i modellen.
 
 ## Vejrfil og periode
 

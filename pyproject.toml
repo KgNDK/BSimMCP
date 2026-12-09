@@ -10,6 +10,7 @@ dependencies = [
     "scipy>=1.11",
     "openpyxl>=3.1",
     "plotly>=5.20",
+    "access-parser==0.0.6",
 ]
 
 [project.scripts]

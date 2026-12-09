@@ -72,6 +72,9 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 | `list_weather_files` | Vejrfilerne i installationens Climate-mappe (station, placering, format, dage) |
 | `set_weather` | Skifter vejrfil i en kopi og opdaterer placeringen (LOCATION) som BSim's GUI |
 | `set_period` | Sætter simuleringsperioden i en kopi (inden for ét år) |
+| `list_constructions` | Modellens opbygninger med lag fra BSim-databasen, antal brugere og U-værdier |
+| `search_constructions` | Søg i databasens opbygninger efter sfb eller navn |
+| `set_construction` | Giver vægge, tage eller gulve en anden opbygning i en kopi (U regnes som i BSim) |
 | `copy_object` | Kopierer et system, skema, en kontrol eller komponent (evt. med egne underobjekter) og sætter kopien på en zone eller et system |
 | `remove_object` | Fjerner et system eller skema fra en kopi af modellen, inkl. de dele, intet andet bruger |
 | `validate_model` | Tjekker, at referencer og feltlister er konsistente |

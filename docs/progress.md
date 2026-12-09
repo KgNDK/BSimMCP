@@ -158,3 +158,9 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - Simuleringen bruger modellens LOCATION, ikke vejrfilens. Testroom_8.26.12.1 har DRY2025 med en gammel placering. `check_model` melder nu "placering".
   - BSimCLI's resultatfil dækker kun det første kalenderår. En periode over nytår gav kun 2011, og 2012 lå i en separat `#12.g97`. `set_period` afviser derfor perioder over nytår. Kandidat til et BSim-issue.
 - Verificeret med BSimCLI: den nye vejrfil bruges (ExtTmp 9,59 → 8,21), placeringen påvirker solen, og en sommerperiode giver 2208 timer.
+
+## v0.3 fase 5 – konstruktioner fra databasen
+- `list_constructions`, `search_constructions` og `set_construction`. Detaljer og kilder i `docs/constructions.md`.
+- Databasen (Access 97/2000) læses med access-parser 0.0.6 (Apache-2.0), kun til læsning. Ingen driver kræves. Krydstjekket række for række mod 32-bit Jet ODBC: identisk for de tabeller, der bruges. `glazing_material` i Jet 3-filer læses forkert, så vinduer er udeladt.
+- Verificeret: vores tykkelse, modstand og U er lig BSimCLI `--resave` for alle konstruktioner, også ved et nyt element.
+- Kataloget over resultatvariabler følger den installerede BSim 8.26.12.1. BSim-checkouten står på `dev-fixes-for-8.26.12.1` med `TopMin`/`TopMax` (BSim-commit aef0ace), som ikke findes i den installerede `tsbi5.dll`. Testen accepterer nu nyere navne i kildekoden, når de mangler i den installerede version.

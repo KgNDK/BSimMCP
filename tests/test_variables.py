@@ -48,11 +48,16 @@ def test_catalogue_matches_bsim_source():
     text = TS97STAT.read_text(encoding="cp1252")
     tables = re.split(r"StatParm \w+::param\[\] =", text)[1:]
     names = [re.findall(r'_T\("(\w+)"\)', t.split("};")[0]) for t in tables]
-    outdoor, zone, face, windoor = (set(n) for n in names)
-    assert set(V.GROUPS["outdoor"][1]) == outdoor
-    assert set(V.GROUPS["zone"][1]) == zone
-    assert set(V.GROUPS["construction"][1]) == face
-    assert set(V.GROUPS["windoor"][1]) == windoor
+    # The catalogue follows the installed BSim. The BSim checkout may be newer (TopMin/TopMax came
+    # after 8.26.12.1): a name only in the source must then be missing from the installed tsbi5.dll.
+    import os
+    dll = Path(os.environ.get("BSIM_CLI_PATH", "")).parent / "tsbi5.dll"
+    installed = dll.read_bytes() if os.environ.get("BSIM_CLI_PATH") and dll.is_file() else None
+    for group, src in zip(("outdoor", "zone", "construction", "windoor"), names):
+        ours, src = set(V.GROUPS[group][1]), set(src)
+        assert ours <= src, (group, ours - src)
+        if installed is not None:
+            assert not [n for n in src - ours if n.encode() + b"\x00" in installed], group
 
 
 def test_list_result_variables_tool():

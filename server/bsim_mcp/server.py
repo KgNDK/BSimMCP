@@ -698,6 +698,83 @@ def set_period(path: str, start: str, end: str, output_path: str | None = None) 
     return out
 
 
+# ---- constructions ---------------------------------------------------------------------------------
+
+@mcp.tool()
+def list_constructions(path: str, database: str | None = None) -> dict:
+    """The build-ups (CONSTRUCTION_ELEMENT) the model's walls, roofs and floors use, with their
+    layers (material, thickness, lambda, R) read from BSim's database (.disdb, the model's own
+    unless database is given), how many constructions use each and their U-values. BSimCLI
+    fetches the layers from the database by sfb code when simulating."""
+    from bsim_mcp.adapter import constructions as K
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        db, problem = None, None
+        try:
+            db = K.database_for(m, source, database)
+        except K.DatabaseError as e:
+            problem = str(e)
+        els = [K.element_in_model(m, e, db) for e in m.objects("CONSTRUCTION_ELEMENT")]
+    except (ModelError, OSError) as e:
+        return _error(e)
+    out = {"ok": True, "database": str(db.path) if db else None, "elements": els}
+    if problem:
+        out["database_problem"] = problem
+    return out
+
+
+@mcp.tool()
+def search_constructions(path: str, text: str | None = None, database: str | None = None,
+                         include_windows: bool = False) -> dict:
+    """Search the build-ups in BSim's database (the model's own .disdb unless database is given)
+    by sfb code or name words, e.g. "wool" or "21.10". Gives sfb, name, total thickness and R
+    (layers only, without surface resistances). Compare build-ups by R: U = 1 / (R + surface
+    resistances, about 0.17 m²K/W for an outer wall). Apply one with set_construction."""
+    from bsim_mcp.adapter import constructions as K
+    try:
+        source = Path(path).expanduser().resolve()
+        db = K.database_for(_load(str(source)), source, database)
+        hits = db.search(text, opaque_only=not include_windows)
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "database": str(db.path), "count": len(hits), "build_ups": hits[:60],
+            **({"note": f"showing 60 of {len(hits)}; narrow the text"} if len(hits) > 60 else {})}
+
+
+@mcp.tool()
+def set_construction(path: str, build_up: str, constructions: list[str] | None = None,
+                     from_element: str | None = None, output_path: str | None = None) -> dict:
+    """Give walls, roofs or floors another build-up from the model's database, in a COPY of the
+    model (new file as set_value). build_up: the sfb code from search_constructions, e.g.
+    "21.10.12". Choose what to change with from_element (every construction now using that
+    build-up: its sfb, id or reference) and/or constructions (CONSTRUCTION names or references).
+    An element with that sfb already in the model is reused, otherwise one is added. Thickness,
+    resistance and U are written as BSim computes them (verified identical to BSimCLI --resave).
+    Opaque build-ups only; windows and doors are not changed here."""
+    from bsim_mcp.adapter import constructions as K
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        db = K.database_for(m, source)
+        r = K.replace(m, db, build_up, constructions, from_element)
+        if not r["fields"] and not r["added"]:
+            raise ModelError("The chosen constructions already use this build-up")
+        saved, _, _ = _save_structural(source, m, output_path, r["added"], set(), r["fields"])
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    b = r["build_up"]
+    out = {"ok": True, "output": str(saved), "input_unchanged": str(source), "element": r["element"],
+           "new_element": r["new_element"],
+           "build_up": {"sfb": b["sfb"], "name": b["name"], "thickness": b["thickness"], "R": b["resistance"],
+                        "layers": [f"{l['material']} {l['thickness_m'] * 1000:g} mm" for l in b["layers"]]},
+           "changed": len(r["changes"]), "constructions": r["changes"][:20]}
+    if r["u_left_to_bsim"]:
+        out["note"] = ("U not written for " + ", ".join(r["u_left_to_bsim"][:5]) + ": a surface resistance is "
+                       "left to BSim's defaults; BSimCLI computes U when simulating")
+    return out
+
+
 # ---- parameter variation -------------------------------------------------------------------------
 
 @mcp.tool()

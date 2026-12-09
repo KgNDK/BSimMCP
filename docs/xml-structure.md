@@ -98,7 +98,7 @@ Antal i (Testroom / Office2). Pilene viser referencefelter.
 | `FINISH` | `r`, `z`, `rc`, `filtration` | `represented_by`→FACE_SIDE, `made_of`, `facing` |
 | `DEFAULTS` | standardkonstruktioner | →CONSTRUCTION_ELEMENT / COMPLETION_ELEMENT |
 
-Lagopbygningen (materialer, tykkelser) ligger **ikke** i XML'en. Den hentes fra databasen (`.disdb`) ved simulering, og BSimCLI-loggen viser den resulterende lagopdeling.
+Lagopbygningen (materialer, tykkelser) ligger **ikke** i XML'en. Den hentes fra databasen (`.disdb`) ved simulering, og BSimCLI-loggen viser den resulterende lagopdeling. Se `docs/constructions.md`.
 
 ### Systemer og styring (kun Office2)
 | Type | Felter (udvalg) | Referencer |
