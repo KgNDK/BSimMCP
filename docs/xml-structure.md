@@ -43,7 +43,9 @@ Status: udkast til CHECKPOINT 1 (2026-12-09). Kilde: analyse af `examples/Office
 
 ## Felter, der optræder to gange
 
-`CONSTRUCTION` og `WINDOOR` har **`u_value` to gange** med samme værdi. Den ene er fra baseklassen, den anden fra underklassen. En skrivning skal enten ændre begge eller afvise feltet. XPath skal bruge `u_value[1]` for at få én værdi.
+`CONSTRUCTION` og `WINDOOR` har **`u_value` to gange** med samme værdi. Den ene er fra baseklassen, den anden fra underklassen. XPath skal bruge `u_value[1]` for at få én værdi.
+
+**`u_value` beregnes og kan ikke sættes** (bekræftet). Den regnes ud fra konstruktionens opbygning i databasen ved import. Derfor skal `set_value` afvise `u_value`. En anden U-værdi kræver en anden opbygning i databasen, eller at `of_type` peger på en anden `CONSTRUCTION_ELEMENT`.
 
 ## Objekttyper og referencer
 
@@ -57,7 +59,13 @@ Antal i (Testroom / Office2). Pilene viser referencefelter.
 | `ROOM` | 2 / 6 | `ref_x/y/z`, `has_type` (`.HEATED.`, `.UNKNOWN_TYPE.`) | `represented_by_cell`→CELL, `has_inner_shell`→CELL, `behave_like`→THERMAL_ZONE |
 | `CELL` | 4 / 12 | `volume` (kan være negativ, se spørgsmål) | `bounded_by`→FACE_SIDE* |
 
-**Hvilke rum en zone har, kan aflæses to steder.** I Testroom står rummene i `THERMAL_ZONE/composed_of`, og `ROOM/behave_like` er `$`. I Office2 har zonen kun ét rum (`#2`) i `composed_of`, mens alle seks rum peger på zonen via `behave_like`. Begge felter skal derfor læses.
+**Zoner = `THERMAL_ZONE`** (bekræftet af Mikkel). Rum (`ROOM`) og celler er geometri og ikke zoner. Det er kun termiske zoner, der optræder i simulering og resultater, fx `Top(ThermalZone246)`.
+
+Hvilke rum der hører til en zone, kan aflæses to steder. I Testroom står rummene i `THERMAL_ZONE/composed_of`, og `ROOM/behave_like` er `$`. I Office2 har zonen kun ét rum (`#2`) i `composed_of`, mens alle seks rum peger på zonen via `behave_like`. Når volumen og areal skal regnes pr. zone, bruges foreningsmængden af de to.
+
+**Volumen:** Et rum har en ydre skal (`represented_by_cell`, negativ `volume`) og en indre skal (`has_inner_shell`, positiv `volume`). **Nettovolumen er den indre skals `volume`** (bekræftet).
+
+**Gulvareal** står ikke i et felt. Det udledes af geometrien (bekræftet): de vandrette flader i rummets indre skal, hvor normalen peger nedad, summeres via `FACE/area`. Den præcise metode fastlægges og testes i fase 3/4.
 
 ### Geometri
 | Type | Felter | Referencer |
@@ -132,10 +140,10 @@ Eksempler: Testroom `5633` = 1+512+1024+4096. Office2 `5635` = det samme + Xsun.
 
 Referencer opløses i to trin: Læs `#n` i feltet, og slå derefter `/DIS2/*[@rid='#n']` op. Til lister skal teksten splittes på mellemrum.
 
-## Åbne spørgsmål til Mikkel (CHECKPOINT 1)
+## Afklaret ved CHECKPOINT 1
 
-1. **Zone-medlemskab:** Er det korrekt, at en zones rum er foreningsmængden af `THERMAL_ZONE/composed_of` og alle `ROOM` med `behave_like` = zonen?
-2. **Gulvareal:** Der er ikke noget felt med gulvareal. Skal `describe_model` udlede det fra geometrien (fx `FACE/area` for vandrette flader, hvor normalen peger ned i cellen), eller er volumen nok i første omgang?
-3. **Negativ `CELL/volume`:** `represented_by_cell` har `-56` og `has_inner_shell` har `+39.68` (Testroom). Betyder det ydre og indre skal, og er det den indre skal, der er rummets nettovolumen?
-4. **Dobbelt `u_value`:** Den beregnes ved import fra databasen. Skal `set_value` overhovedet tillade at ændre den, eller skal ændringer ske via `of_type` eller databasen?
-5. **Outputvariabler:** Office2's `PARAMS` nævner `Tfloor`/`Tinlet`, og Testroom nævner `ExtTmp(Outdoor)`. Ingen af dem kommer med i resultatfilen. Er det forventet?
+1. Zoner er kun `THERMAL_ZONE`.
+2. Gulvareal udledes af geometrien.
+3. `CELL/volume`: Der er en ydre skal (negativ) og en indre skal. Den indre er nettovolumen.
+4. `u_value` beregnes ud fra opbygningen i databasen og kan ikke sættes.
+5. Outputvariabler: "Resultaterne kommer som .txt-fil, når en bygning bliver simuleret." Hvilken .txt der menes, er endnu ikke afklaret. Se `docs/progress.md`.

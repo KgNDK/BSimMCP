@@ -18,3 +18,7 @@
 - Begge eksempler simulerer med exit 0 på 1–2 s.
 - Leverancer: `docs/cli-contract.md`, `docs/xml-structure.md`.
 - Ingen tests endnu (der er ingen kode i fase 1), så pytest er ikke kørt før dette commit.
+
+### CHECKPOINT 1 – Mikkels svar
+- Zoner er kun THERMAL_ZONE. Gulvareal regnes fra geometrien. Nettovolumen er den indre skal. `u_value` er read-only (den ændres via opbygningen i databasen).
+- Resultater "kommer som .txt-fil". **Åbent:** BSimCLI 8.26.12.1 skriver ingen .txt, kun `--results`-TSV samt `.g97`/`.s97`. GUI'en skriver .txt-filer pr. zone fra balancesiden (`DISVIEW/Ts5Prop.cpp` `CBalancePage::DumpLog`). Mikkel er spurgt, hvilken fil der menes.
