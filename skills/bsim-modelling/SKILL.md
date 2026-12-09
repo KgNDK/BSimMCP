@@ -31,6 +31,8 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Søgning | `xpath_query(path, "/DIS2/HEATING_CTRL/set_point")` |
 | Tjek for fejl | `check_model(path, room_types)` (skill `bsim-tjek`) |
 | Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
+| Hvornår kører systemerne? | `describe_schedules(path)` eller `describe_schedules(path, system)` |
+| Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
 | Ekstra system eller skema | `copy_object(path, id, changes, attach_to, deep)` |
 | Fjern et system eller skema | `remove_object(path, id)` |
 | Hvad blev ændret? | `diff_models(original, kopi)` |
@@ -82,6 +84,21 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
   modellen. Referencer skal findes.
 - Flere ændringer i én fil: `changes=[{"xpath": ..., "value": ...}, ...]`.
 - Afvises: `u_value` og `id`. Nye zoner, rum, geometri og konstruktioner laves i BSim.
+
+## Skemaer
+
+- `describe_schedules` viser hvert systems skemaer i ord, driftstimer pr. år og hvilke andre
+  systemer der deler samme skemaobjekter. Med `system` vises også en uge time for time. Nævn
+  noterne i `when` for brugeren (fx "aldrig aktiv" og "uge 1-53 gør den aktiv hele året").
+- BSim's tal: time n er (n-1):00–n:00, så **kl. 8–17 skrives `9-17`**. Dag 1 er mandag. Uger er
+  BSim's egne uger, og svaret viser datoerne.
+- `set_schedule` ændrer kun det valgte system. Deler det skemaobjekt med andre, kopieres
+  objektet først (`copied` i svaret). Fortæl brugeren driftstimerne før og efter.
+- Ferie eller lukning: `close_weeks="28-31"` tager ugerne ud af systemets tidsdefinitioner, så
+  systemet er slukket i dem. Det virker for alle systemtyper.
+  - En definition i delvise måneder, der overlapper ugerne, kan ikke udtrykkes. Så skal
+    måneder eller uger ændres direkte.
+  - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
 
 ## Kopiér og fjern objekter
 

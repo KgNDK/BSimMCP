@@ -67,6 +67,8 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 | `get_element` | Ét objekt med alle felter, slået op på reference (`#9`) eller navn |
 | `xpath_query` | Generisk XPath-opslag (maks. 50 resultater) |
 | `set_value` | Ændrer felter i en **kopi** (`model__v2.xml`); inputmodellen røres aldrig |
+| `describe_schedules` | Hvornår systemerne kører, i ord: skemaer, driftstimer pr. år, en uge time for time og delte skemaer |
+| `set_schedule` | Ændrer timer, dage, måneder, uger eller dagsprofil for ét system, eller lukker uger (ferie); delte skemaer kopieres først |
 | `copy_object` | Kopierer et system, skema, en kontrol eller komponent (evt. med egne underobjekter) og sætter kopien på en zone eller et system |
 | `remove_object` | Fjerner et system eller skema fra en kopi af modellen, inkl. de dele, intet andet bruger |
 | `validate_model` | Tjekker, at referencer og feltlister er konsistente |

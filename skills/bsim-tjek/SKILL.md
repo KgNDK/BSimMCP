@@ -71,6 +71,9 @@ En overskridelse er en **fejl i forhold til vejledningen**, ikke nødvendigvis e
   i disse felter.
 - **Brugstid** = timer med personer i zonen (fra personsystemets skema). Uden personer kan
   brugstiden ikke vurderes, og alle timer tælles.
+- **Skemaer:** `describe_schedules(path)` viser, hvornår hvert system kører. Brug det til at forklare
+  fund om brugstid og skemaer, og se efter noten "weeks 1-53 make it active all year" (fx
+  sommervarme fra en "vinter"-definition).
 - **CO₂ ude:** Grænserne er angivet ved 400 ppm ude. Modeller lavet i BSim 7.16 har 350 ppm i
   `SITE/co2`. Det er rettet fra 7.23, men værdien følger med, når en gammel model gemmes i en ny
   version. Tjekket advarer, og grænsen anvendes som overskud over modellens eget udeniveau.

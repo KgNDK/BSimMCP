@@ -135,3 +135,12 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - `copy_object` (overfladisk eller `deep`, `attach_to`) og `remove_object` (`cascade`, delte objekter bevares) er tilføjet. Verifikationen efter gemning kræver præcis de forventede objekter og felter.
 - Verificeret med BSimCLI på Office2: kopieret belysning giver 2× qLighting, en dyb kopi med halv last 1,5×, og en fjernet belysning 0 (`docs/xml-structure.md`).
 - Note: BSim-repoet har en ændring i `.vscode/settings.json` fra kl. 09:26 (farver). Den er ikke fra pluginarbejdet og er ikke rørt.
+
+## v0.3 fase 2 – skemaer
+- `describe_schedules`: skemaer i ord, driftstimer og fuldlasttimer, delte objekter og en uge time for time (januar, og juli hvis den er anderledes).
+- `set_schedule`: timer, dage, måneder, uger, dagsprofil og `close_weeks`. Delte SCHEDULE-, TIME_DEFINITION- og DAY_PROFILE-objekter kopieres først, så kun det valgte system ændres. Uændrede værdier afvises, før der kopieres.
+- **Fund:**
+  - BSim afviser en DAY_PROFILE med 0 % hele døgnet (`SIMBUILD.CPP:247-254`). Den første idé til ferie (et 0 %-skema forrest) virkede derfor ikke. Ferie laves i stedet ved at tage ugerne ud af tidsdefinitionerne.
+  - BSim har ingen helligdage.
+  - Office2's "All winter" (måned 1-4 10-12 + uge 1-53) er aktiv hele året. `describe_schedules` markerer den slags.
+- Verificeret med BSimCLI: timenummereringen ("9-16" = timerne 9–16) og lukkede uger (0 i ugerne, resten uændret).

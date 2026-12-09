@@ -61,6 +61,21 @@ Dialogetiketter: DISMDL/DisMdl.rc. Linjenumre gælder arbejdskopien på main (8e
 - Flere SCHEDULE på ét SYSTEM: **den første matchende vinder**. De lægges ikke sammen.
 - Driftstimer: timer, hvor en TIME_DEFINITION matcher **og** profilen er over 0.
 - Hjælpen anbefaler at lægge en "Always"-definition sidst som opsamler (help: systems_schedule).
+- **En DAY_PROFILE med 0 % i alle timer er en modelfejl.** BSim stopper med "DayProfile '…' never
+  active" (`TSBI5/SIMBUILD.CPP:247-254`, `DayProfile::Active` i `SYST.h:323`). "Slukket" kan derfor
+  ikke laves med et 0 %-skema forrest, kun ved at ingen TIME_DEFINITION matcher.
+- Der findes ingen helligdage i BSim (ingen forekomster i DISMDL/TSBI5). Ferier og lukkeperioder
+  laves med uger eller måneder.
+- **Måned eller uge:** En definition med både `month` og `week` matcher i månederne **eller** ugerne.
+  "All winter" i Office2 (måned 1-4 10-12, uge 1-53) er derfor aktiv hele året, så den nedsatte
+  varme kører også om sommeren.
+
+### Verificeret med BSimCLI 8.26.12.1 (v0.3, fase 2, Office2)
+
+- `hour` "9-16" giver belysning i resultattimerne 9–16 og ikke i time 8 eller 17. "8-18" giver
+  timerne 8–18. Time n er altså (n-1):00–n:00.
+- At tage uge 28-31 ud af belysningens definition (`week` "1-27 32-53", `month` tom) giver 0 i
+  2011-07-11 – 2011-08-07 (BSim-uger, `Calendar::wDay`). Alle andre timer er uændrede.
 
 ## 2. Komponenter og kontroller
 

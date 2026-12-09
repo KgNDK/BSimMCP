@@ -544,6 +544,83 @@ def diff_models(path_a: str, path_b: str) -> dict:
         return _error(e)
 
 
+
+# ---- schedules -------------------------------------------------------------------------------------
+
+@mcp.tool()
+def describe_schedules(path: str, system: str | None = None, zone: str | None = None,
+                       month: int | None = None) -> dict:
+    """When the systems run, in plain terms. Without system: every active system (or those of
+    one zone) with its ordered schedules (time definition + control in words), hours on per
+    year, full-load hours for DAY_PROFILE systems and which other systems share the same
+    schedule objects. With system ('#n' or a unique name): also an hour-by-hour week (first full
+    week of month, default January; a July week is added when it differs).
+    BSim rules (docs/bsim-systems.md): hour n is (n-1):00-n:00 so '9-17' = 08-17; day 1 = Monday;
+    a time definition matches hours AND days AND (months OR weeks); the FIRST matching schedule
+    is used and no match means off. Notes in 'when' flag definitions that are never active or
+    that weeks 1-53 make active all year."""
+    from bsim_mcp.adapter import schedule_tools as st
+    try:
+        m = _load(path)
+        if month is not None and not 1 <= month <= 12:
+            raise ModelError("month must be 1-12")
+        s = _one(m, system) if system else None
+        if s is not None and s.tag != "SYSTEM":
+            raise ModelError(f"{m.label(s)} is not a SYSTEM")
+        return {"ok": True, **st.describe(m, s, zone, month)}
+    except ModelError as e:
+        return _error(e)
+
+
+@mcp.tool()
+def set_schedule(path: str, system: str, schedule: int = 1, hours: str | None = None, days: str | None = None,
+                 months: str | None = None, weeks: str | None = None, profile: str | None = None,
+                 close_weeks: str | None = None, output_path: str | None = None) -> dict:
+    """Change when ONE system runs, in a COPY of the model (new file as set_value). system: '#n'
+    or a unique name; schedule: which of its schedules (1 = first, see describe_schedules).
+    hours/days/months/weeks: BSim lists like '9-17' or '1-4 10-12' (hour n = (n-1):00-n:00, so
+    working hours 08-17 are '9-17'; day 1 = Monday; '' clears months or weeks). profile: new
+    DAY_PROFILE text such as '100%9-12 50%13-17' (only for DAY_PROFILE controls).
+    close_weeks: e.g. '28-31' switches the system off in those BSim weeks (holiday) by taking
+    them out of its time definitions (no match = off); works for every system type. A definition
+    in partial months that overlap the weeks is refused (BSim cannot say 'months except weeks').
+    Shared objects are copied first, so other systems keep their schedule ('copied' lists it).
+    Returns the schedule before and after and the hours on per year."""
+    from bsim_mcp.adapter import schedule_tools as st
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        s = _one(m, system)
+        if s.tag != "SYSTEM":
+            raise ModelError(f"{m.label(s)} is not a SYSTEM")
+        if all(v is None for v in (hours, days, months, weeks, profile, close_weeks)):
+            raise ModelError("Nothing to change: give hours, days, months, weeks, profile or close_weeks")
+        year = st.simulation_year(m)
+        hrs = st.year_hours(year)
+        before = st.system_summary(m, s, hrs)
+        ed = st.Editor(m)
+        if any(v is not None for v in (hours, days, months, weeks)):
+            ed.set_time(s, schedule, hour=hours, day=days, month=months, week=weeks)
+        if profile is not None:
+            ed.set_profile(s, schedule, profile)
+        notes = ed.close_weeks(s, close_weeks, year) if close_weeks is not None else []
+        if not ed.fields and not ed.added:
+            raise ModelError("The schedule already has these values; nothing changed")
+        after = st.system_summary(m, s, hrs)
+        saved, _, _ = _save_structural(source, m, output_path, ed.added, set(), ed.fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    pick = lambda d: {k: d[k] for k in ("schedules", "hours_on", "full_load_hours") if k in d}
+    out = {"ok": True, "output": str(saved), "input_unchanged": str(source), "system": before["system"],
+           "before": pick(before), "after": pick(after)}
+    if ed.copied:
+        out["copied"] = ed.copied
+    if close_weeks:
+        out["closed"] = st.weeks_as_dates(year, close_weeks)
+        out["schedules_changed"] = notes
+    return out
+
+
 # ---- parameter variation -------------------------------------------------------------------------
 
 @mcp.tool()

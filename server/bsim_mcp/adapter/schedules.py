@@ -48,6 +48,10 @@ class TimeDef:
         return cls(field_text(el, "id"), parse_set(field_text(el, "hour"), 24), parse_set(field_text(el, "day"), 7),
                    parse_set(field_text(el, "week"), 53), parse_set(field_text(el, "month"), 12))
 
+    @classmethod
+    def of_text(cls, hour: str = "", day: str = "", week: str = "", month: str = "", id: str = "") -> "TimeDef":
+        return cls(id, parse_set(hour, 24), parse_set(day, 7), parse_set(week, 53), parse_set(month, 12))
+
     @property
     def ever_active(self) -> bool:
         return bool(self.hours and self.days and (self.months or self.weeks))
