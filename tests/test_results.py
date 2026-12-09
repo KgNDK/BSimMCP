@@ -47,6 +47,12 @@ def test_power_stats_are_energy_sums(res):
     assert stats["negative_kWh"] == pytest.approx(-0.8, abs=0.05)
 
 
+def test_all_zero_columns_are_listed_not_summarized(res):
+    s = R.summarize(res, obj="ThermalZone183")["objects"]["ThermalZone183"]
+    assert s["zero_all_period"] == ["qHeatBal"] and "qHeatBal" not in s
+    assert "Top" in s and "qConvGap" in s
+
+
 def test_filters_are_case_insensitive(res):
     s = R.summarize(res, variable="top")
     assert set(s["objects"]) == {"ThermalZone183", "ThermalZone351"}

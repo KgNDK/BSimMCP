@@ -89,6 +89,10 @@ BSim-regressionstestene nævner også `.dbk` som biprodukt. Den opstod ikke her.
 
 Målte tal: Office2 har 26 kolonner og 8712 rækker (1,7 MB). Testroom har 39 kolonner og 8712 rækker (2,8 MB). Kolonnetallet inkluderer de 4 tidskolonner.
 
+### Tom resultatliste giver exit 0 uden data
+
+Er den valgte `PARAMS`-liste tom (`<param></param>`), skriver BSimCLI kun overskriften `Year Month Day Hour` og melder alligevel exit 0 og `Simulation completed successfully`. Det er set med `Testroom_8.26.12.1.bsimxml`. Pluginnet behandler en resultatfil uden datarækker som status `NO_DATA`. Er listen tom, tilføjer `run_simulation` automatisk en standardliste i kørselskopien.
+
 ## Køretid
 
 Office2 tog ca. 2 s og Testroom ca. 1 s (vægur, inkl. opstart). BSim-baseline angiver 1,7 s og 1,2 s. Så små modeller kan køre blokerende. Om større modeller kræver `start_simulation`/`get_simulation_status`, vurderes i fase 5.

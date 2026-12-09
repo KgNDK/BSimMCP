@@ -60,3 +60,14 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - Konstruktioner grupperes efter placering (ydervæg, gulv, tag, mellem zoner, mod nabo-rum og klimaskærm for nabo-rum).
 - De 8 "(no type)"-konstruktioner i Office2 er gulve og lofter i nabo-rummene (BSim's standard U = 1,0).
 - Tests: 61 grønne.
+- CHECKPOINT 2 godkendt.
+
+### Fase 5 – Simulering og resultater ✅
+- `run_simulation(path, params?, options?, variables?, runs_dir?, timeout_minutes=60)`: Simulerer en kopi i `<modelmappe>/runs/<model>_<tid>/`. Værktøjet venter op til 50 s. Er kørslen ikke færdig, svarer det `RUNNING`, og kørslen fortsætter i baggrunden. Udfaldet skrives til `run.json` i kørselsmappen.
+- `get_simulation_status(run_dir)`: giver RUNNING, OK eller fejl med årsag. INTERRUPTED betyder, at serveren blev genstartet midt i en kørsel.
+- `summarize_results(run_dir, variable?, object?, thresholds_c?)`: Viser som standard kun zoner, og andre objekter står i en liste. Variabler, der er nul hele perioden, samles i en liste. Svaret for Testroom (v8) fylder ca. 1 kB.
+- **Fundet:** En tom resultatliste giver exit 0 uden data (Mikkels v8-model). Pluginnet melder nu `NO_DATA` og tilføjer en standardliste i kørselskopien (Top, qHeating, qVenting, qSunRad, qPeople, qLighting pr. zone). Med `variables` kan man selv vælge.
+- Simuleringer tager 0,6–2 s for eksemplerne. Mekanismen til lange kørsler er testet med en falsk BSimCLI.
+- Tests: 78 grønne med BSimCLI og 71 + 7 skip uden.
+
+**Dag 1 (fase 1–5) er gennemført.**

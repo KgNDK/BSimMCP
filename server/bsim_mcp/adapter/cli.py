@@ -7,16 +7,18 @@ only module that knows BSimCLI's flags, exit codes and output files.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from bsim_mcp.adapter.model import Model
+from bsim_mcp.adapter.model import DEFAULT_ZONE_VARIABLES, Model, zone_variables
 
 ENV_VAR = "BSIM_CLI_PATH"
 DEFAULT_TIMEOUT_S = 600
@@ -120,9 +122,12 @@ class RunResult:
     results: Path | None
     log: Path
     outputs: list[Path] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
+        extra = {"notes": self.notes} if self.notes else {}
         return {
+            **extra,
             "ok": self.ok,
             "exit_code": self.exit_code,
             "status": self.status,
@@ -175,34 +180,183 @@ def build_args(cli: Path, model: Path, results: Path, log: Path, *, params: str 
     return args
 
 
-def simulate(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
-             options: int | None = None, timeout: float = DEFAULT_TIMEOUT_S,
-             cli: Path | None = None) -> RunResult:
-    """Copy the model into a fresh run folder and simulate the copy with BSimCLI.
+STATUS_FILE = "run.json"
+
+
+@dataclass
+class Run:
+    """A BSimCLI process running in the background on a model copy in its own run folder."""
+    run_dir: Path
+    source: Path
+    model: Path
+    results: Path
+    log: Path
+    proc: subprocess.Popen
+    started: float
+    timeout: float
+    notes: list[str] = field(default_factory=list)
+    result: RunResult | None = None
+    thread: threading.Thread | None = None
+
+    @property
+    def elapsed(self) -> float:
+        return time.monotonic() - self.started
+
+
+_RUNS: dict[Path, Run] = {}
+_RUNS_LOCK = threading.Lock()
+
+
+def _expand_variables(variables: list[str], model: Model) -> list[str]:
+    """Full column names ('Top(ThermalZone183)°C') pass through; a bare default variable name
+    ('Top', 'qHeating', ...) is expanded to every thermal zone."""
+    units = dict(DEFAULT_ZONE_VARIABLES)
+    zones = [z.id for z in model.zones()]
+    out = []
+    for v in variables:
+        v = v.strip()
+        if "(" in v and ")" in v:
+            out.append(v)
+        elif v in units:
+            out += zone_variables(zones, [(v, units[v])])
+        else:
+            raise ValueError(f"Variable '{v}': give a full name like 'Top(ThermalZone183)°C', "
+                             f"or one of {sorted(units)} to get it for every zone")
+    return out
+
+
+def _free_params_name(model: Model, base: str = "MCP_results") -> str:
+    names = {p["name"].lower() for p in model.params_lists()}
+    name, n = base, 2
+    while name.lower() in names:
+        name, n = f"{base}_{n}", n + 1
+    return name
+
+
+def start(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
+          options: int | None = None, variables: list[str] | None = None,
+          timeout: float = DEFAULT_TIMEOUT_S, cli: Path | None = None) -> Run:
+    """Copy the model into a fresh run folder and start BSimCLI on the copy, without waiting.
 
     The input model is never touched: BSimCLI writes .g97/.s97 next to the model
-    it runs, so it only ever sees the copy.
+    it runs, so it only ever sees the copy. When the process ends (or is stopped
+    after `timeout` seconds) the outcome is written to <run_dir>/run.json.
     """
     source_model = Path(source_model).resolve()
     cli = cli or find_cli()
     model = Model.load(source_model)
+    notes: list[str] = []
+    wanted = _expand_variables(variables, model) if variables else None
+    if wanted is None:
+        selected = model.selected_params(params)
+        if selected is not None and not selected["variables"]:
+            wanted = zone_variables([z.id for z in model.zones()])
+            notes.append(f"The model's result list '{selected['name']}' is empty, so BSimCLI would write no "
+                         f"results; a default list ({', '.join(v for v, _ in DEFAULT_ZONE_VARIABLES)} per zone) "
+                         "was added to the run copy. The input model is unchanged.")
     run_dir = new_run_dir(Path(runs_root), source_model.stem)
     copy = run_dir / source_model.name
-    shutil.copy2(source_model, copy)
+    if wanted:
+        name = _free_params_name(model)
+        model.add_params_list(name, wanted)
+        model.save_as(copy)
+        params = name
+        if variables:
+            notes.append(f"Result list '{name}' with {len(wanted)} variables was added to the run copy.")
+    else:
+        shutil.copy2(source_model, copy)
     results = run_dir / f"{source_model.stem}{RESULTS_SUFFIX}"
     log = run_dir / f"{source_model.stem}.log"
     database = resolve_database(source_model, model.project().get("database", ""))
     args = build_args(cli, copy, results, log, params=params, options=options, database=database)
 
-    start = time.monotonic()
+    proc = subprocess.Popen(args, cwd=run_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            text=True, encoding="cp1252", errors="replace")
+    run = Run(run_dir, source_model, copy, results, log, proc, time.monotonic(), timeout, notes=notes)
+    _write_status(run_dir, {"status": "RUNNING", "source_model": str(source_model), "run_dir": str(run_dir),
+                            "started_at": datetime.now().isoformat(timespec="seconds")})
+    with _RUNS_LOCK:
+        _RUNS[run_dir.resolve()] = run
+    run.thread = threading.Thread(target=_watch, args=(run,), daemon=True)
+    run.thread.start()
+    return run
+
+
+def _watch(run: Run) -> None:
     try:
-        proc = subprocess.run(args, cwd=run_dir, capture_output=True, text=True,
-                              timeout=timeout, encoding="cp1252", errors="replace")
+        _, stderr = run.proc.communicate(timeout=run.timeout)
+        result = interpret(run.proc.returncode, stderr, run.elapsed, run.run_dir, run.model, run.results, run.log)
     except subprocess.TimeoutExpired:
-        return RunResult(False, None, "TIMEOUT", f"BSimCLI did not finish within {timeout:g} s and was stopped",
-                         time.monotonic() - start, run_dir, copy, None, log, _outputs(run_dir, copy))
-    seconds = time.monotonic() - start
-    return interpret(proc.returncode, proc.stderr, seconds, run_dir, copy, results, log)
+        run.proc.kill()
+        run.proc.communicate()
+        result = RunResult(False, None, "TIMEOUT", f"BSimCLI did not finish within {run.timeout:g} s and was stopped",
+                           run.elapsed, run.run_dir, run.model, None, run.log, _outputs(run.run_dir, run.model))
+    result.notes = run.notes + result.notes
+    run.result = result
+    _write_status(run.run_dir, {**result.as_dict(), "source_model": str(run.source)})
+
+
+def wait(run: Run, timeout: float | None = None) -> RunResult | None:
+    """Wait up to `timeout` seconds (None = until done). Returns the result, or None if still running."""
+    if run.thread is not None:
+        run.thread.join(timeout)
+    return run.result
+
+
+def status(run_dir: str | Path) -> dict:
+    """Status of a run folder: RUNNING with elapsed time, or the finished result from run.json."""
+    run_dir = Path(run_dir).resolve()
+    with _RUNS_LOCK:
+        run = _RUNS.get(run_dir)
+    if run is not None and run.result is None:
+        return {"status": "RUNNING", "run_dir": str(run_dir), "seconds": round(run.elapsed, 1)}
+    f = run_dir / STATUS_FILE
+    if not f.is_file():
+        raise FileNotFoundError(f"{run_dir} is not a run folder (no {STATUS_FILE})")
+    data = json.loads(f.read_text(encoding="utf-8"))
+    if data.get("status") == "RUNNING":
+        # Started by an earlier server process that is gone: nobody is watching this run any more.
+        data["status"] = "INTERRUPTED"
+        data["message"] = "The run was started by a server process that has stopped; its outcome is unknown"
+    return data
+
+
+def _write_status(run_dir: Path, data: dict) -> None:
+    tmp = run_dir / (STATUS_FILE + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(run_dir / STATUS_FILE)
+
+
+def simulate(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
+             options: int | None = None, timeout: float = DEFAULT_TIMEOUT_S,
+             cli: Path | None = None) -> RunResult:
+    """Run a simulation on a copy of the model and wait for it (see start())."""
+    run = start(source_model, runs_root, params=params, options=options, timeout=timeout, cli=cli)
+    return wait(run)
+
+
+def find_results(run_dir: str | Path) -> Path:
+    """The --results file of a run folder (or the file itself if a results file is given)."""
+    p = Path(run_dir)
+    if p.is_file():
+        return p
+    found = sorted(p.glob(f"*{RESULTS_SUFFIX}"))
+    if not found:
+        raise FileNotFoundError(f"No *{RESULTS_SUFFIX} results file in {p}")
+    return found[0]
+
+
+def find_model_copy(run_dir: str | Path) -> Path | None:
+    """The model copy a run folder simulated (same stem as its results file)."""
+    p = Path(run_dir)
+    if p.is_file():
+        p = p.parent
+    for res in p.glob(f"*{RESULTS_SUFFIX}"):
+        stem = res.name[: -len(RESULTS_SUFFIX)]
+        for ext in (".xml", ".disxml", ".bsimxml"):
+            if (p / f"{stem}{ext}").is_file():
+                return p / f"{stem}{ext}"
+    return None
 
 
 def interpret(code: int, stderr: str, seconds: float, run_dir: Path, model: Path,
@@ -216,8 +370,18 @@ def interpret(code: int, stderr: str, seconds: float, run_dir: Path, model: Path
     else:
         message = explanation
     ok = code == 0 and results.is_file()
+    if ok and _data_rows(results) == 0:
+        # BSimCLI reports success even when the result list is empty or none of it is logged.
+        ok, name = False, "NO_DATA"
+        message = ("BSimCLI finished but wrote no result rows: the result list (Params) is empty or none of "
+                   "its variables are logged. Run again with `variables`.")
     return RunResult(ok, code, name, message, seconds, run_dir, model,
                      results if results.is_file() else None, log, _outputs(run_dir, model))
+
+
+def _data_rows(results: Path) -> int:
+    with results.open("rb") as f:
+        return max(0, sum(1 for line in f if line.strip()) - 1)
 
 
 def _log_tail(log: Path, lines: int = 3) -> str:
@@ -229,4 +393,5 @@ def _log_tail(log: Path, lines: int = 3) -> str:
 
 
 def _outputs(run_dir: Path, model: Path) -> list[Path]:
-    return sorted(p for p in run_dir.iterdir() if p.is_file() and p != model)
+    return sorted(p for p in run_dir.iterdir()
+                  if p.is_file() and p != model and not p.name.startswith(STATUS_FILE))

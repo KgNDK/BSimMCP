@@ -18,6 +18,13 @@ Claude-plugin med en MCP-server, der kan læse, ændre og simulere BSim-modeller
 | Værktøj | Formål |
 |---|---|
 | `bsim_info` | Viser BSimCLI-stien og BSim-versionen, så forbindelsen kan testes |
+| `describe_model` | Kompakt overblik: periode, options, zoner (areal, volumen, systemer), konstruktioner efter placering, resultatlister |
+| `list_zones` | Zoner med rum, nabo-rum og alle systemer |
+| `get_element` | Ét objekt med alle felter, slået op på reference (`#9`) eller navn |
+| `xpath_query` | Generisk XPath-opslag (maks. 50 resultater) |
+| `run_simulation` | Simulerer en kopi i `runs/` ved siden af modellen. Valgfrit med `params`, `options` og `variables`. Lange kørsler fortsætter i baggrunden |
+| `get_simulation_status` | Status for en kørsel (RUNNING, OK eller fejl med årsag) |
+| `summarize_results` | Nøgletal pr. zone: min/maks/middel, timer over 26/27 °C og kWh |
 
 Den fulde installationsvejledning kommer i fase 8 (se `PLAN.md`).
 

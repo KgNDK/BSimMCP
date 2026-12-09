@@ -8,6 +8,7 @@ from mcp.server.mcpserver import MCPServer
 
 from bsim_mcp.adapter import cli
 from bsim_mcp.adapter.model import Model, ModelError, decode_options
+from bsim_mcp.adapter.results import DEFAULT_THRESHOLDS, ResultsError, read_results, summarize
 
 mcp = MCPServer("bsim")
 
@@ -152,6 +153,81 @@ def xpath_query(path: str, xpath: str) -> dict:
     except ModelError as e:
         return _error(e)
     return {"ok": True, **r}
+
+
+RUN_WAIT_S = 50  # answer within the tool call if the run finishes this fast, else hand back RUNNING
+DEFAULT_RUNS_SUBDIR = "runs"
+
+
+@mcp.tool()
+def run_simulation(path: str, params: str | None = None, options: int | None = None,
+                   variables: list[str] | None = None, runs_dir: str | None = None,
+                   timeout_minutes: float = 60) -> dict:
+    """Simulate a BSim model with BSimCLI. The model itself is never changed: it is copied into a
+    new run folder (default: a 'runs' folder next to the model) and the copy is simulated.
+    params: name of the result list (Params) to write; default is the model's first one.
+    variables: write these results instead, via a result list added to the run copy. Full names
+    like 'Top(ThermalZone183)°C', or Top/qHeating/qVenting/qSunRad/qPeople/qLighting for every zone.
+    If the model's result list is empty, a default list is added automatically (see 'notes').
+    options: override the model's calculation options for this run (bitmask, see describe_model).
+    Returns status, run time and paths. If the run takes longer than ~50 s it continues in the
+    background and status RUNNING is returned: poll get_simulation_status(run_dir).
+    Afterwards use summarize_results(run_dir) for key figures."""
+    try:
+        source = Path(path).expanduser()
+        root = Path(runs_dir).expanduser() if runs_dir else source.resolve().parent / DEFAULT_RUNS_SUBDIR
+        run = cli.start(source, root, params=params, options=options, variables=variables,
+                        timeout=timeout_minutes * 60)
+    except (cli.BSimCliNotConfigured, ModelError, ValueError, OSError) as e:
+        return _error(e)
+    result = cli.wait(run, RUN_WAIT_S)
+    if result is None:
+        return {"ok": True, "status": "RUNNING", "run_dir": str(run.run_dir), "seconds": round(run.elapsed, 1),
+                "next": "call get_simulation_status(run_dir) until it is no longer RUNNING"}
+    return _run_answer(result.as_dict())
+
+
+@mcp.tool()
+def get_simulation_status(run_dir: str) -> dict:
+    """Status of a simulation started with run_simulation: RUNNING (with elapsed seconds),
+    or the finished result (OK or the BSimCLI error with its reason)."""
+    try:
+        return _run_answer(cli.status(Path(run_dir).expanduser()))
+    except (FileNotFoundError, ValueError) as e:
+        return _error(e)
+
+
+def _run_answer(d: dict) -> dict:
+    out = {"ok": d.get("status") in ("OK", "RUNNING"), **{k: v for k, v in d.items() if k != "outputs"}}
+    if d.get("status") == "OK":
+        out["next"] = "summarize_results(run_dir) for key figures per zone"
+    return out
+
+
+@mcp.tool()
+def summarize_results(run_dir: str, variable: str | None = None, object: str | None = None,
+                      thresholds_c: list[float] | None = None) -> dict:
+    """Key figures from a finished simulation (run folder or results file): per zone and variable
+    min/max/mean; for temperatures (°C) the hours above thresholds (default 26 and 27 °C); for
+    powers (kW, hourly means) the energy sum in kWh. By default only thermal zones are shown;
+    other objects (e.g. constructions) are listed and can be asked for with `object`.
+    `variable` filters on a variable name such as 'Top' or 'qHeating'."""
+    try:
+        res_path = cli.find_results(Path(run_dir).expanduser())
+        results = read_results(res_path)
+        zones = None
+        model_copy = cli.find_model_copy(res_path)
+        if model_copy is not None:
+            zones = {z.id for z in Model.load(model_copy).zones()} | {"Outdoor"}
+        thresholds = tuple(thresholds_c) if thresholds_c else DEFAULT_THRESHOLDS
+        s = summarize(results, variable=variable, obj=object, thresholds=thresholds, only_objects=zones)
+    except (FileNotFoundError, ResultsError, ModelError) as e:
+        return _error(e)
+    s["results"] = str(res_path)
+    s["variables"] = results.variables()
+    if not s["objects"]:
+        s["note"] = "nothing matched; check variable/object against 'variables' and 'other_objects'"
+    return {"ok": True, **s}
 
 
 def main() -> None:

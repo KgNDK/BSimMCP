@@ -42,7 +42,9 @@ def test_interpret_success_requires_results_file(tmp_path):
     res = tmp_path / "r.txt"
     r = cli.interpret(0, "", 1.0, tmp_path, tmp_path / "m.xml", res, tmp_path / "l.log")
     assert not r.ok  # exit 0 but nothing written is not a success
-    res.write_text("x")
+    res.write_text("Year\tMonth\tDay\tHour\n")  # header only: no data
+    assert cli.interpret(0, "", 1.0, tmp_path, tmp_path / "m.xml", res, tmp_path / "l.log").status == "NO_DATA"
+    res.write_text("Year\tMonth\tDay\tHour\n2011\t1\t1\t1\n")
     assert cli.interpret(0, "", 1.0, tmp_path, tmp_path / "m.xml", res, tmp_path / "l.log").ok
 
 

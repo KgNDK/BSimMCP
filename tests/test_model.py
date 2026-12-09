@@ -157,6 +157,22 @@ def test_set_value_reference_fields_must_stay_valid():
     assert m.dangling_references() == []
 
 
+def test_add_params_list(tmp_path):
+    m = Model.load(V8)
+    added = m.add_params_list("Mine", ["Top(ThermalZone183)°C", "qHeating(ThermalZone183)kW"])
+    out = m.save_as(tmp_path / "v8__v2.bsimxml")
+    again = Model.load(out)
+    assert again.selected_params("Mine")["variables"] == ["Top(ThermalZone183)°C", "qHeating(ThermalZone183)kW"]
+    assert added["rid"] in again.xpath("/DIS2/PARAM_LIST/has_params/text()")[0].split()
+    assert again.dangling_references() == []
+    # one new line, same layout and encoding as the rest of the file
+    before, after = V8.read_bytes().split(b"\r\n"), out.read_bytes().split(b"\r\n")
+    assert len(after) == len(before) + 1
+    assert after[-3].startswith(b"\t<PARAMS rid=") and "°".encode("latin-1") in after[-3]
+    with pytest.raises(ModelError, match="already exists"):
+        m.add_params_list("mine", ["x(y)z"])
+
+
 def test_next_version_path(tmp_path):
     src = tmp_path / "model.xml"
     assert next_version_path(src).name == "model__v2.xml"

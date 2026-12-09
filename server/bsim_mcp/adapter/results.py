@@ -115,13 +115,29 @@ def column_stats(col: Column, thresholds=DEFAULT_THRESHOLDS) -> dict:
 
 
 def summarize(results: Results, variable: str | None = None, obj: str | None = None,
-              thresholds=DEFAULT_THRESHOLDS) -> dict:
-    """Key figures per object (zone/construction): {object: {variable: stats}}."""
+              thresholds=DEFAULT_THRESHOLDS, only_objects: set[str] | None = None) -> dict:
+    """Key figures per object (zone/construction): {object: {variable: stats}}.
+
+    `only_objects` restricts the default view (e.g. to the model's zones); an explicit
+    `obj` always wins. Objects left out are listed by name so they can be asked for.
+    """
     by_obj: dict[str, dict] = {}
+    skipped: set[str] = set()
     for c in results.columns:
         if variable and c.variable.lower() != variable.lower():
             continue
-        if obj and c.object.lower() != obj.lower():
+        if obj:
+            if c.object.lower() != obj.lower():
+                continue
+        elif only_objects is not None and c.object not in only_objects:
+            skipped.add(c.object)
             continue
-        by_obj.setdefault(c.object, {})[c.variable] = column_stats(c, thresholds)
-    return {"period": results.period, "objects": by_obj}
+        entry = by_obj.setdefault(c.object, {})
+        if c.values and all(x == 0 for x in c.values):
+            entry.setdefault("zero_all_period", []).append(c.variable)  # keep answers short
+        else:
+            entry[c.variable] = column_stats(c, thresholds)
+    out = {"period": results.period, "objects": by_obj}
+    if skipped:
+        out["other_objects"] = sorted(skipped)
+    return out

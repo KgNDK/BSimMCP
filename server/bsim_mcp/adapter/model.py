@@ -84,6 +84,21 @@ def decode_options(mask: int | None) -> dict:
     }
 
 
+# Variables seen in real BSimCLI output (docs/cli-contract.md); unit as in the column names.
+DEFAULT_ZONE_VARIABLES = [
+    ("Top", "°C"),
+    ("qHeating", "kW"),
+    ("qVenting", "kW"),
+    ("qSunRad", "kW"),
+    ("qPeople", "kW"),
+    ("qLighting", "kW"),
+]
+
+
+def zone_variables(zone_ids: list[str], variables=DEFAULT_ZONE_VARIABLES) -> list[str]:
+    return [f"{v}({z}){unit}" for z in zone_ids for v, unit in variables]
+
+
 class ModelError(Exception):
     """A model could not be read, queried or changed as asked."""
 
@@ -428,6 +443,48 @@ class Model:
             variables = [v.strip().strip("'") for v in raw.split(";") if v.strip()]
             out.append({"rid": p.get("rid"), "name": field_text(p, "name"), "variables": variables})
         return out
+
+    def selected_params(self, name: str | None = None) -> dict | None:
+        """The result list BSimCLI will use: the named one, else the first with a non-empty name."""
+        lists = self.params_lists()
+        if name:
+            return next((p for p in lists if p["name"].lower() == name.lower()), None)
+        return next((p for p in lists if p["name"]), None)
+
+    def add_params_list(self, name: str, variables: list[str]) -> dict:
+        """Add a result list (PARAMS) and register it in PARAM_LIST/has_params.
+
+        Variables are written as in BSim: 'Top(ThermalZone183)°C';'qHeating(ThermalZone183)kW'.
+        """
+        if not variables:
+            raise ModelError("A result list needs at least one variable")
+        if any(p["name"].lower() == name.lower() for p in self.params_lists()):
+            raise ModelError(f"A result list named '{name}' already exists")
+        plist = next(iter(self.objects("PARAM_LIST")), None)
+        if plist is None:
+            raise ModelError("The model has no PARAM_LIST to add a result list to")
+        rid = f"#{self._next_rid()}"
+        el = etree.Element("PARAMS", rid=rid)
+        for tag, text in (("id", name), ("name", name),
+                          ("param", ";".join(f"'{v}'" for v in variables))):
+            etree.SubElement(el, tag).text = text
+        self._append_object(el)
+        has = plist.find("has_params")
+        has.text = " ".join([*(has.text or "").split(), rid])
+        return {"rid": rid, "name": name, "variables": list(variables)}
+
+    def _next_rid(self) -> int:
+        return max((int(r[1:]) for r in self._by_rid if r[1:].isdigit()), default=0) + 1
+
+    def _append_object(self, el) -> None:
+        """Append an object after the last one, with the same line layout as BSim writes."""
+        objs = self.objects()
+        last = objs[-1]
+        prev_tail = objs[-2].tail if len(objs) > 1 else "\n\t"
+        el.tail = last.tail
+        last.tail = prev_tail
+        last.addnext(el)
+        self._by_rid[el.get("rid")] = el
 
     # ---- validation -------------------------------------------------------
 
