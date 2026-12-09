@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from bsim_mcp.adapter import cli, variables
+from bsim_mcp.adapter import checks, cli, guidelines, variables
 from bsim_mcp.adapter.model import Model, ModelError, decode_options
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
                                      summarize)
@@ -286,6 +286,76 @@ def export_results(run_dir: str, variables: list[str] | None = None, objects: li
         return {"ok": True, **export_csv(read_results(res_path), target, variables, objects)}
     except (FileNotFoundError, ResultsError) as e:
         return _error(e)
+
+
+def _room_types(m: Model, room_types: dict[str, str] | None) -> tuple[list, list[str]]:
+    zones = m.zones()
+    given = {k.lower(): v for k, v in (room_types or {}).items()}
+    known = {z.id.lower() for z in zones}
+    unknown = [k for k in given if k not in known]
+    if unknown:
+        raise ValueError(f"Zone(r) findes ikke: {', '.join(unknown)}. Zoner: {', '.join(z.id for z in zones)}")
+    pairs = [(z, given[z.id.lower()]) for z in zones if z.id.lower() in given]
+    missing = [z.id for z in zones if z.id.lower() not in given]
+    return pairs, missing
+
+
+@mcp.tool()
+def check_model(path: str, room_types: dict[str, str], klasse: str = "standard") -> dict:
+    """Check a model's settings against the Danish indoor-climate industry guidelines
+    (Branchevejledning for indeklima: nybyggeri/renovering, and skoler) to catch obvious errors:
+    persons, heat per person, equipment, lighting, ventilation per person or m², infiltration,
+    heating/venting/cooling setpoints, usage time, schedules that never run, broken references,
+    weather file and period. Values are computed hour by hour the way BSim does.
+    room_types: zone id -> room type, one of klasselokale, grupperum, kontor, storrumskontor,
+    mødelokale, daginstitution, bolig. The model does not say what a zone is used for: ask the
+    user. klasse: standard (default), minimum, renovering, skaerpet (skole: br18, standard+).
+    Findings: 'fejl' = clearly wrong or missing, 'advarsel' = differs from the guideline's design
+    assumptions; each with source page and the BSim field to change."""
+    try:
+        m = _load(path)
+        pairs, missing = _room_types(m, room_types)
+        zones = [checks.check_zone(m, z, rt, klasse) for z, rt in pairs]
+        cats = {guidelines.ROOM_TYPES[guidelines.normalize_room_type(rt)] for _, rt in pairs} or {"erhverv"}
+        setup = checks.check_setup(m, cats)
+    except (ModelError, ValueError) as e:
+        return _error(e)
+    out = {"ok": True, "opsætning": setup, "zoner": zones,
+           "antal": {s: sum(1 for z in zones for f in z["fund"] if f["status"] == s) + sum(1 for f in setup if f["status"] == s)
+                     for s in ("fejl", "advarsel")}}
+    if missing:
+        out["ikke_tjekket"] = {"zoner": missing, "hvorfor": "rumtype ikke angivet; spørg brugeren"}
+    out["næste"] = "Efter en kørsel: check_results(run_dir, room_types) vurderer overtemperatur og CO₂ i brugstiden"
+    return out
+
+
+@mcp.tool()
+def check_results(run_dir: str, room_types: dict[str, str], klasse: str = "standard",
+                  sommerferie_uger: list[int] | None = None) -> dict:
+    """Assess a finished run against the guidelines' thermal and CO₂ criteria: hours above the
+    upper operative-temperature limit and limit + 1 °C in April-October and November-March,
+    counted in the usage time (hours with persons in the zone; all hours for dwellings), using
+    TopMean as the guidelines require (Top if TopMean was not logged), and CO₂ above the class
+    limit. sommerferie_uger: week numbers taken out of the usage time as summer holiday, e.g.
+    [27, 28, 29, 30, 31, 32]; the tolerance is then reduced by 8 h and 3 h per week (the guidelines
+    recommend showing the full-summer result as well). room_types and klasse as in check_model."""
+    try:
+        res_path = cli.find_results(Path(run_dir).expanduser())
+        results = read_results(res_path)
+        model_copy = cli.find_model_copy(res_path)
+        if model_copy is None:
+            raise FileNotFoundError("The run folder has no model copy, so the usage time cannot be found")
+        m = Model.load(model_copy)
+        pairs, missing = _room_types(m, room_types)
+        zones = []
+        for z, rt in pairs:
+            zones.append(checks.check_results(results, m, z, rt, klasse, sommerferie_uger))
+    except (FileNotFoundError, ResultsError, ModelError, ValueError) as e:
+        return _error(e)
+    out = {"ok": True, "periode": results.period, "zoner": zones}
+    if missing:
+        out["ikke_tjekket"] = missing
+    return out
 
 
 def main() -> None:

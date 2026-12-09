@@ -40,7 +40,7 @@ def test_wrong_names_are_refused_with_a_hint(m, entry, hint):
 
 def test_default_list(m):
     names = V.resolve(V.DEFAULT_VARIABLES, m)
-    assert len(names) == 13 and names[-1] == "ExtTmp([Outdoor])°C"
+    assert len(names) == 17 and names[-1] == "ExtTmp([Outdoor])°C"
 
 
 @pytest.mark.skipif(not TS97STAT.is_file(), reason="BSim source not available")

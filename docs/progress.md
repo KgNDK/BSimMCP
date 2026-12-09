@@ -74,4 +74,12 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 
 - **Opfølgning: datapræsentation.** Værktøjerne `results_series` (month/day/profile/duration/hours, højst 2 uger rå timer og 8 objekter) og `export_results` (CSV) er nye. Det samme er skills'ene `bsim-resultater` og `bsim-grafer`. Tests: 94 grønne.
 
+- **Opfølgning: tjek mod branchevejledningerne.**
+  - Grundlaget er udtræk med side og citat af to branchevejledninger i `docs/reference/` og systemfelternes betydning fra BSim-kildekoden i `docs/bsim-systems.md`.
+  - `adapter/schedules.py` porterer BSim's skemalogik: TIME_DEFINITION, DAY_PROFILE, første matchende skema og `Calendar::wDay`. Dag 1 = mandag er bekræftet for 1990–2040.
+  - `adapter/guidelines.py` indeholder grænserne som data med sidetal. `adapter/checks.py` regner zonens effektive værdier ud time for time.
+  - Nye værktøjer: `check_model` og `check_results`. Ny skill: `bsim-tjek`. TopMean og Co2 er nu med i standardlisten.
+  - Fundet i eksemplerne: Office2 har `people_type = $` (0 W fra personer), og ventilationens `has_input_fan` peger på en RECOVERING_UNIT. Testroom har tidsdefinitioner uden måned og uge, som aldrig er aktive, og et varmesætpunkt på 25 °C.
+  - Tests: 101 grønne.
+
 **Dag 1 (fase 1–5) er gennemført.**

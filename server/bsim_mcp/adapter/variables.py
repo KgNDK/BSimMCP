@@ -163,7 +163,8 @@ GROUPS: dict[str, tuple[str | None, dict[str, tuple[str, str]]]] = {
 NODE_VARIABLE = re.compile(r"^(T|MC|RH)(\d\d)$")
 NODE_UNITS = {"T": "°C", "MC": "kg/kg", "RH": "-"}
 
-DEFAULT_VARIABLES = ["Top", "qHeating", "qVenting", "qSunRad", "qPeople", "qLighting", "ExtTmp"]
+# TopMean (hourly mean) is what the indoor-climate guidelines evaluate; Co2 for the CO2 limits
+DEFAULT_VARIABLES = ["Top", "TopMean", "Co2", "qHeating", "qVenting", "qSunRad", "qPeople", "qLighting", "ExtTmp"]
 
 ENTRY = re.compile(r"^\s*([A-Za-z][A-Za-z0-9]*)\s*(?:\(([^()]*)\)\s*(.*?))?\s*$")
 

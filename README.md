@@ -27,6 +27,8 @@ Claude-plugin med en MCP-server, der kan læse, ændre og simulere BSim-modeller
 | `get_simulation_status` | Status for en kørsel (RUNNING, OK eller fejl med årsag) |
 | `results_series` | Kompakte serier til grafer: pr. måned, pr. dag, typisk døgn, varighedskurve eller op til to ugers timer |
 | `export_results` | Skriver timeværdierne som en ren CSV i kørselsmappen (til Excel og egne scripts) |
+| `check_model` | Tjekker indstillinger pr. zone mod branchevejledningerne for indeklima (nybyggeri/renovering og skoler) og finder åbenlyse modelfejl |
+| `check_results` | Overtemperatur (TopMean) og CO₂ i brugstiden mod vejledningernes grænser |
 | `summarize_results` | Nøgletal pr. zone: min/maks/middel, timer over 26/27 °C og kWh |
 
 Den fulde installationsvejledning kommer i fase 8 (se `PLAN.md`).
@@ -41,4 +43,5 @@ uv run pytest            # tests mærket @pytest.mark.bsim springes over uden BS
 ## Skills
 
 - `bsim-resultater`: Præsenterer nøgletal, overtemperatur, energi og sammenligning af varianter i klare tabeller med dansk talformat og faglige forbehold.
+- `bsim-tjek`: Tjek mod branchevejledningerne: spørger om rumtyper, kører `check_model`/`check_results` og præsenterer fejl og advarsler med kilde og BSim-felt.
 - `bsim-grafer`: Vælger graftype efter spørgsmålet (månedssøjler, varighedskurve, typisk døgn, …), henter data med `results_series` og tegner grafen.

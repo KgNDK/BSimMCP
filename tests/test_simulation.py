@@ -73,7 +73,7 @@ def test_empty_result_list_gets_default_in_copy_only(monkeypatch, tmp_path):
     res = cli.simulate(model, tmp_path / "runs", cli=Path("fake.exe"))
     assert res.ok and seen["params"] == "MCP_results" and "is empty" in res.notes[0]
     added = Model.load(seen["model"]).selected_params("MCP_results")
-    assert "Top(ThermalZone183)°C" in added["variables"] and len(added["variables"]) == 13
+    assert "Top(ThermalZone183)°C" in added["variables"] and len(added["variables"]) == 17
     assert Model.load(model).selected_params("MCP_results") is None  # input untouched
 
 

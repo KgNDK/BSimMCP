@@ -1,0 +1,69 @@
+---
+name: bsim-tjek
+description: Tjek en BSim-model (bsim-plugin) mod branchevejledningerne for indeklima (nybyggeri/renovering og skoler) for at finde åbenlyse modelfejl – personer, varme pr. person, udstyr, belysning, ventilation, infiltration, sætpunkter, brugstid, skemaer der aldrig kører, brudte referencer, vejrfil og periode – og vurdér overtemperatur og CO₂ efter en kørsel. Brug når brugeren beder om at tjekke, validere, kvalitetssikre eller "se om der er fejl i" en model, eller spørger om den overholder branchevejledningen.
+---
+
+# Tjek af BSim-model mod branchevejledningerne
+
+Grundlag:
+- *Branchevejledning for indeklima – nybyggeri og renovering* (bolig og erhverv).
+- *Branchevejledning for indeklima i skoler* (klasselokaler og grupperum).
+
+Tallene står med side og citat i `docs/reference/` i plugin-repoet. Felternes betydning i BSim står i `docs/bsim-systems.md`.
+
+## Arbejdsgang
+
+1. **Find zonerne:** `list_zones(path)`. Modellen ved ikke, hvad en zone bruges til.
+2. **Spørg om rumtypen for hver zone**, medmindre brugeren allerede har sagt det. Mulige typer:
+   - `klasselokale`, `grupperum` (skolevejledningen)
+   - `kontor` (1–2 personer), `storrumskontor`, `mødelokale`, `daginstitution` (erhverv)
+   - `bolig` (BR-dokumentation)
+
+   Spørg også om klassen, hvis den ikke er Standard:
+   - Erhverv: minimum, renovering, standard eller skaerpet.
+   - Skole: minimum, br18, standard eller standard+.
+   - Bolig: renovering, standard eller skaerpet.
+
+   Gæt ikke rumtypen ud fra zonens navn uden at få det bekræftet.
+3. **Tjek indstillingerne:** `check_model(path, room_types={...}, klasse=...)`.
+4. **Præsentér fundene** (se nedenfor) og foreslå rettelser. Ret aldrig i inputmodellen. Ændringer
+   laves i en kopi med skriveværktøjerne (fase 6).
+5. **Simulér:** `run_simulation(path)`. Standardlisten logger TopMean og Co2, som vejledningerne
+   vurderer på. Har modellen en egen resultatliste, så tilføj `variables=["TopMean", "Co2"]`.
+6. **Vurdér resultaterne:** `check_results(run_dir, room_types, klasse)`. Spørg om sommerferie. For
+   skoler bruges ofte 6 uger, fx `sommerferie_uger=[26, 27, 28, 29, 30, 31]`. Vis i så fald også
+   resultatet med hele sommeren, som vejledningerne anbefaler.
+
+## Præsentation
+
+Start med en linje: "X fejl og Y advarsler i N zoner". Lav derefter én tabel pr. zone med
+**fejl først**:
+
+| Status | Tjek | Fund | Ret i BSim | Kilde |
+|---|---|---|---|---|
+| **Fejl** | ventilation | has_input_fan peger på en varmegenvinder, ikke en ventilator | VENTILATION/has_input_fan | – |
+| Advarsel | personer | 0,1 personer på 60 m²; vejledningen regner med ca. 30 | PEOPLE_LOAD/number_of_people | Skolevejl. s. 39 |
+
+- `ok` viser, hvilke tjek der bestod. Nævn dem i én linje, ikke i tabellen.
+- Vis `nøgletal` for zonen i en lille tabel: personer, brugstid, W/m², l/s pr. person og
+  sætpunkter. Det gør fundene lette at forstå.
+- Opsætningsfund (vejrfil, periode) skal stå separat før zonerne.
+
+For `check_results` skal hver zone have:
+- timer over grænsen og over grænsen + 1 °C pr. periode med det tilladte antal
+- CO₂-status
+
+En overskridelse er en **fejl i forhold til vejledningen**, ikke nødvendigvis en modelfejl. Sig det tydeligt.
+
+## Forbehold, der skal nævnes, når de er relevante
+
+- **BSim's felter er absolutte pr. zone:** `number_of_people` er et antal personer, og
+  `task`/`general`/`heat_load` er kW for hele zonen. Den hyppigste fejl er at skrive pr.-m²-værdier
+  i disse felter.
+- **Brugstid** = timer med personer i zonen (fra personsystemets skema). Uden personer kan
+  brugstiden ikke vurderes, og alle timer tælles.
+- **CO₂:** Grænserne er angivet ved 400 ppm ude. BSim's udeniveau kan være anderledes (fx 350 ppm),
+  så grænsen anvendes som overskud over udeniveauet.
+- **Ikke dækket af vejledningerne:** faglokaler, idræt, musik og SFO (skole) samt infiltration og
+  lufttæthed (erhverv). Sig det, i stedet for at finde på et krav.
+- **Robusthed** (DRY 2050, intensiv brug) og **dagslys** kontrolleres ikke af værktøjet.
