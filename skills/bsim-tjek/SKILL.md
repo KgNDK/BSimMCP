@@ -13,6 +13,8 @@ Tallene står med side og citat i `docs/reference/` i plugin-repoet. Felternes b
 
 ## Arbejdsgang
 
+0. **Få den fulde sti:** Er stien forkortet (fx `C:\...\model.bsimxml`) eller kun et filnavn, så spørg
+   efter den fulde sti. Søg ikke på disken: der kan ligge flere kopier af samme model.
 1. **Find zonerne:** `list_zones(path)`. Modellen ved ikke, hvad en zone bruges til.
 2. **Spørg om rumtypen for hver zone**, medmindre brugeren allerede har sagt det. Mulige typer:
    - `klasselokale`, `grupperum` (skolevejledningen)
@@ -50,8 +52,15 @@ Start med en linje: "X fejl og Y advarsler i N zoner". Lav derefter én tabel pr
 - Opsætningsfund (vejrfil, periode) skal stå separat før zonerne.
 
 For `check_results` skal hver zone have:
-- timer over grænsen og over grænsen + 1 °C pr. periode med det tilladte antal
+- timer over grænsen og over grænsen + 1 °C pr. periode med det tilladte antal (`tilladt`)
 - CO₂-status
+- `varme`, hvis den findes: rummet holder ikke varmesætpunktet. Vis fundet som en advarsel med
+  feltet i `ret`. Står der, at varmen giver alt, hvad den kan, er anlægget for lille. Det forklarer
+  typisk lave minimumstemperaturer.
+
+Har en periode status `ikke vurderet` (zonen har ingen personer), så skriv **ikke** de tilladte
+timer (fx "højst 100") i tabellen. Vis antallet af timer over grænsen, og skriv, at det tæller hele
+døgnet og ikke kan sammenlignes med vejledningens krav, før der er personer i zonen.
 
 En overskridelse er en **fejl i forhold til vejledningen**, ikke nødvendigvis en modelfejl. Sig det tydeligt.
 

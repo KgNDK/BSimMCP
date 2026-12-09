@@ -43,6 +43,9 @@ class ZoneFacts:
     inactive_systems: list[str] = field(default_factory=list)
     never_active: list[str] = field(default_factory=list)  # 'system: time definition'
     broken: list[tuple[str, str, str]] = field(default_factory=list)  # (check, text, fix)
+    heating_kw: float = 0.0  # summed max_power of the active heating systems, in kW
+    # per hour: (max_kW, min_kW, te_min, design_temp) per scheduled heating system, factor included
+    heating_curve: list = field(default_factory=list)
 
     @property
     def area(self) -> float:
@@ -63,6 +66,7 @@ def zone_facts(model: Model, zone: ZoneInfo, year: int | None = None) -> ZoneFac
     z = model.by_rid(zone.rid)
     f = ZoneFacts(zone, hours, [0.0] * n, None, [0.0] * n, [0.0] * n, [0.0] * n, [0.0] * n,
                   [None] * n, [None] * n, [None] * n, [None] * n)
+    f.heating_curve = [[] for _ in range(n)]
     prof: dict = {}
 
     def pct_of(c, hour: int) -> float:
@@ -91,6 +95,9 @@ def zone_facts(model: Model, zone: ZoneInfo, year: int | None = None) -> ZoneFac
                 f.broken.append(("personer", f"{sid}: {field_text(comp, 'id')} har ingen persontype (people_type = $), "
                                  "så BSim regner med 0 W, 0 CO₂ og 0 fugt fra personerne.",
                                  "PEOPLE_LOAD/people_type = en PEOPLE-type"))
+        if tag == "HEATING":
+            # unit 0 = kW, unit 1 = W/m² floor area (docs/bsim-systems.md)
+            f.heating_kw += _f(comp, "max_power") * (zone.floor_area / 1000 if field_text(comp, "unit") == "1" else 1)
         if tag == "VENTILATION":
             fan = next(iter(model.refs(comp, "has_input_fan")), None)
             if fan is None or fan.tag != "FAN":
@@ -120,6 +127,9 @@ def zone_facts(model: Model, zone: ZoneInfo, year: int | None = None) -> ZoneFac
                 if sp is not None:
                     old = f.heating_setpoint[i]
                     f.heating_setpoint[i] = sp if old is None else min(sp, old)
+                scale = (zone.floor_area / 1000 if field_text(comp, "unit") == "1" else 1) * _f(c, "factor", 1.0)
+                f.heating_curve[i].append((_f(comp, "max_power") * scale, _f(c, "min_power") * scale,
+                                           _f(c, "te_min", 17.0), _f(c, "design_temp", -12.0)))
             elif tag == "COOLING" and ct == "HEATING_CTRL":
                 f.cooling_setpoint[i] = _f(c, "set_point", None)
             elif tag == "VENTING" and ct == "VENTING_CTRL":
@@ -207,8 +217,9 @@ def check_zone(model: Model, zone: ZoneInfo, room_type: str, klass: str | None =
         if p_max == 0 and "personer" in broken_checks:
             pass
         elif p_max == 0:
+            lim = G.M2_PER_PERSON.get(r.room_type)
             out.add("fejl", "personer", "Ingen personer i zonen. Så kan brugstid, CO₂ og ventilation pr. person ikke vurderes.",
-                    fix="Tilføj et personsystem (PEOPLE_LOAD) med dagprofil")
+                    lim[2] if lim else G.PERSON_HEAT_W[r.category][1], fix="Tilføj et personsystem (PEOPLE_LOAD) med dagprofil")
         else:
             m2pp = area / p_max
             lim = G.M2_PER_PERSON.get(r.room_type)
@@ -428,7 +439,8 @@ def check_results(results, model: Model, zone: ZoneInfo, room_type: str, klass: 
         base = lambda t: (t[1], t[2], t[3]) in occ
     else:
         base = lambda t: True
-        notes.append("Zonen har ingen personer, så brugstiden er ukendt; alle timer er talt med.")
+        notes.append("Zonen har ingen personer, så brugstiden er ukendt. Alle timer er talt med, og de tilladte "
+                     "timer er ikke vurderet, fordi de gælder brugstiden. Tilføj personer for at få en vurdering.")
 
     def in_use(t) -> bool:
         if holiday and week_and_weekday(date(t[0], t[1], t[2]))[0] in holiday:
@@ -454,12 +466,15 @@ def check_results(results, model: Model, zone: ZoneInfo, room_type: str, klass: 
     if r.category != "bolig" and days & {6, 7}:
         tol = dict(G.TOLERANCE_7DAYS)
         notes.append("Brug alle ugens dage: tolerancen for 7-dages uge (140/35 og 70/14 timer) er brugt.")
+    usage_known = r.category == "bolig" or bool(occ)
     periods = {}
-    worst = "ok"
+    worst = "ok" if usage_known else "ikke vurderet"
     for key, (n, above, above1) in count.items():
         limits = tol.get(key)
         entry = {"timer_i_brug": n, "over_grænse": above, "over_grænse_plus_1": above1}
-        if limits:
+        if limits and not usage_known:
+            entry["status"] = "ikke vurderet"
+        elif limits:
             l0, l1 = limits
             if key == "apr-okt" and holiday:
                 l0 -= G.HOLIDAY_DEDUCTION[0] * len(holiday)
@@ -472,6 +487,9 @@ def check_results(results, model: Model, zone: ZoneInfo, room_type: str, klass: 
     out.update({"variabel": var, "øvre_grænser_C": {k: v[1] for k, v in r.temperature.items()},
                 "perioder": periods, "status": worst, "timer_under_nedre_grænse": below,
                 "kilde": str(G.TOLERANCE_REF[r.category])})
+    heat = _heating_shortfall(results, cols, var, facts)
+    if heat:
+        out["varme"] = heat
     if holiday:
         notes.append(f"Uge {', '.join(map(str, sorted(holiday)))} er taget ud af brugstiden, og tolerancen er nedsat "
                      "med 8 og 3 timer pr. uge. Vejledningerne anbefaler også at vise resultatet med hele sommeren.")
@@ -498,3 +516,57 @@ def check_results(results, model: Model, zone: ZoneInfo, room_type: str, klass: 
     if notes:
         out["noter"] = notes
     return out
+
+
+def available_heating_kw(curve: list, t_out: float) -> float:
+    """Heating power BSim makes available at outdoor temperature t_out (TSBI5/SIMREG.CPP:401-410).
+
+    f0 = (te_min - t_out) / (te_min - design_temp), at least 0;
+    available = min_power + f0 * (max_power - min_power), clipped to [min_power, max_power], times factor.
+    """
+    total = 0.0
+    for mx, mn, te_min, design in curve:
+        f0 = max(0.0, (te_min - t_out) / (te_min - design)) if te_min != design else 1.0
+        total += min(max(mn + f0 * (mx - mn), mn), mx)
+    return total
+
+
+def _heating_shortfall(results, cols: dict, var: str, facts: ZoneFacts, margin: float = 2.0) -> dict | None:
+    """Hours where the heating is scheduled but the room stays more than `margin` K below the set point.
+
+    Many such hours mean the heating cannot keep up (max_power too small) or is controlled wrongly.
+    Top is used when available: TopMean is a running mean and lags the heating.
+    """
+    temp_var = "Top" if "Top" in cols else var
+    ext = next((c for c in results.columns if c.variable == "ExtTmp"), None)
+    index = {(h.month, h.day, h.hour): i for i, h in enumerate(facts.hours)}
+    q = cols.get("qHeating")
+    on, short, at_max = 0, 0, 0
+    lowest = None
+    for k, (t, v) in enumerate(zip(results.times, cols[temp_var].values)):
+        i = index.get((t[1], t[2], t[3]))
+        sp = facts.heating_setpoint[i] if i is not None else None
+        if sp is None:
+            continue
+        on += 1
+        if v < sp - margin:
+            short += 1
+            lowest = v if lowest is None else min(lowest, v)
+            avail = available_heating_kw(facts.heating_curve[i], ext.values[k]) if ext else facts.heating_kw
+            if q is not None and avail > 0 and q.values[k] >= 0.95 * avail:
+                at_max += 1
+    if not on or short < 50:
+        return None
+    area = facts.area
+    w_m2 = facts.heating_kw * 1000 / area if area > 0 else None
+    text = (f"{short} af {on} timer med varme tændt er rummet mere end {margin:g} °C under sætpunktet "
+            f"(laveste {temp_var} {_fmt(lowest)} °C).")
+    if at_max:
+        text += (f" Varmen giver alt, hvad den kan, i {at_max} af dem (BSim sænker effekten med udetemperaturen "
+                 "mellem HEATING_CTRL/design_temp og te_min), så anlægget er for lille")
+        text += f" (max_power {_fmt(facts.heating_kw, 2)} kW" + (f" = {_fmt(w_m2, 0)} W/m²)." if w_m2 else ").")
+    else:
+        text += " Tjek varmeanlæggets størrelse og styring."
+    return {"status": "advarsel", "fund": text, "timer_under_sætpunkt": short, "timer_fuld_effekt": at_max,
+            "varmeeffekt_kW": round(facts.heating_kw, 2),
+            "ret": "HEATING/max_power (kW ved unit = 0, W/m² ved unit = 1) eller HEATING_CTRL"}

@@ -66,12 +66,19 @@ def test_overtemperature_counting_and_holiday():
     zone = next(z for z in m.zones() if z.id == "ThermalZone183")
     hot_days = {date(2011, 7, 11) + timedelta(days=k) for k in range(5)}  # Mon-Fri, BSim week 28
     res = _results(lambda d, h: 27.5 if d in hot_days and 9 <= h <= 16 else 22.0)  # 40 h > 27
-    c = checks.check_results(res, m, zone, "klasselokale")
+    # Without persons the usage time is unknown, so the tolerance is not judged.
+    u = checks.check_results(res, m, zone, "klasselokale")
+    assert u["status"] == "ikke vurderet" and "tilladt" not in u["perioder"]["apr-okt"]
+    assert u["perioder"]["apr-okt"]["over_grænse"] == 40
+    # Give the zone persons on weekdays 08-16 (hours 9-16) and judge again.
+    f = checks.zone_facts(m, zone, 2011)
+    f.persons = [25.0 if h.weekday <= 5 and 9 <= h.hour <= 16 else 0.0 for h in f.hours]
+    c = checks.check_results(res, m, zone, "klasselokale", facts=f)
     s = c["perioder"]["apr-okt"]
     assert (s["over_grænse"], s["over_grænse_plus_1"], s["status"]) == (40, 40, "fejl")  # 40 > 25
     assert c["perioder"]["nov-mar"]["status"] == "ok" and c["variabel"] == "TopMean"
     wk = week_and_weekday(date(2011, 7, 13))[0]
-    h = checks.check_results(res, m, zone, "klasselokale", holiday_weeks=[wk])
+    h = checks.check_results(res, m, zone, "klasselokale", holiday_weeks=[wk], facts=f)
     assert h["perioder"]["apr-okt"]["over_grænse"] == 0 and h["perioder"]["apr-okt"]["tilladt"] == [92, 22]
 
 
@@ -92,8 +99,30 @@ def test_real_run_check_results(real_cli, tmp_path):
     assert r["ok"], r
     d = server.check_results(r["run_dir"], {"ThermalZone183": "kontor"}, sommerferie_uger=[28, 29, 30])
     z = d["zoner"][0]
-    assert z["variabel"] == "TopMean" and z["perioder"]["apr-okt"]["tilladt"] == [76, 16]
+    assert z["variabel"] == "TopMean" and z["status"] == "ikke vurderet"  # no persons: usage time unknown
     assert "co2" not in z  # no persons in the zone, so no usage time to judge CO2 in
+    # Testroom has 1 kW heating at 25 °C: the room stays far below the set point at full power.
+    assert z["varme"]["timer_fuld_effekt"] > 1000 and z["varme"]["varmeeffekt_kW"] == 1
+
+
+def test_heating_shortfall_is_reported():
+    m = Model.load(V8)
+    zone = next(z for z in m.zones() if z.id == "ThermalZone183")
+    f = checks.zone_facts(m, zone, 2011)
+    assert f.heating_kw == 1  # HEATING max_power 1, unit 0 (kW)
+    res = _results(lambda d, h: 12.0 if d.month in (1, 2) else 24.0)
+    q = [1.0 if mo in (1, 2) else 0.2 for (_, mo, _, _) in res.times]
+    res.columns.append(R.Column("qHeating(ThermalZone183)kW", "qHeating", "ThermalZone183", "kW", q))
+    v = checks.check_results(res, m, zone, "klasselokale", facts=f)["varme"]
+    assert v["timer_under_sætpunkt"] == v["timer_fuld_effekt"] == (21 + 20) * 8  # heating Mon-Fri 08-16
+    assert "for lille" in v["fund"] and "HEATING/max_power" in v["ret"]
+    # SIMREG.CPP:401-410: min_power 0.5 at te_min 17 °C, max_power 1 at design_temp -12 °C
+    curve = [(1.0, 0.5, 17.0, -12.0)]
+    assert checks.available_heating_kw(curve, -12) == 1.0 and checks.available_heating_kw(curve, 17) == 0.5
+    assert checks.available_heating_kw(curve, 2.5) == pytest.approx(0.75)
+    assert checks.available_heating_kw(curve, -20) == 1.0 and checks.available_heating_kw(curve, 25) == 0.5
+    ok = _results(lambda d, h: 24.0)
+    assert "varme" not in checks.check_results(ok, m, zone, "klasselokale", facts=f)
 
 
 def test_outdoor_co2_from_site():

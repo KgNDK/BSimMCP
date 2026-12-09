@@ -338,7 +338,11 @@ def check_results(run_dir: str, room_types: dict[str, str], klasse: str = "stand
     TopMean as the guidelines require (Top if TopMean was not logged), and CO₂ above the class
     limit. sommerferie_uger: week numbers taken out of the usage time as summer holiday, e.g.
     [27, 28, 29, 30, 31, 32]; the tolerance is then reduced by 8 h and 3 h per week (the guidelines
-    recommend showing the full-summer result as well). room_types and klasse as in check_model."""
+    recommend showing the full-summer result as well). room_types and klasse as in check_model.
+    Without persons in a zone the usage time is unknown: all hours are counted and the periods get
+    status 'ikke vurderet' with no allowed hours. 'varme' appears when the room stays > 2 °C below
+    the heating set point in ≥ 50 heated hours, with how many of them the heating delivered all the
+    power BSim makes available (outdoor-compensated, SIMREG.CPP:401-410), i.e. an undersized heater."""
     try:
         res_path = cli.find_results(Path(run_dir).expanduser())
         results = read_results(res_path)
