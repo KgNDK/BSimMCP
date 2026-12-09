@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<style>
+  body { font-family: "Segoe UI", system-ui, sans-serif; margin: 20px 28px; color: #1d1d1d; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 26px 0 8px; }
+  .sub { color: #555; margin: 0 0 12px; font-size: 13px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 8px 0; font-size: 13px; }
+  select, button, input { font: inherit; font-size: 13px; }
+  button { padding: 4px 10px; cursor: pointer; }
+  .count { font-weight: 600; }
+  .note { color: #666; font-style: italic; font-size: 12px; }
+  .wrap { overflow-x: auto; max-width: 100%; }
+  table { border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #ddd; padding: 3px 6px; text-align: right; white-space: nowrap; }
+  th { background: #f3f3f3; position: sticky; top: 0; cursor: pointer; text-align: center; }
+  td.lab, th.lab { text-align: left; font-weight: 600; background: #f8f8f8; cursor: default; }
+  td input { width: 72px; border: 1px solid #ccc; padding: 2px; text-align: right; }
+  .rows { max-height: 320px; overflow: auto; }
+  .hint { color: #888; font-size: 12px; }
+</style>
+<script>__PLOTLYJS__</script>
+</head>
+<body>
+<h1 id="title"></h1>
+<p class="sub" id="subtitle"></p>
+
+<div class="bar">
+  <label>Farve efter: <select id="colorBy"></select></label>
+  <label><input type="checkbox" id="histToggle" checked> Histogrammer</label>
+  <span>Synlige løsninger: <span class="count" id="visCount"></span></span>
+  <button id="reset">Nulstil filter</button>
+  <button id="csv">Gem synlige som CSV</button>
+</div>
+<div id="pcp"></div>
+<p class="hint">Træk lodret på en akse for at filtrere; klik på aksen uden for markeringen for at fjerne den. Træk i en aksetitel for at flytte aksen.</p>
+
+<h2>Filter (min/maks; tom = ingen grænse)</h2>
+<div class="wrap"><table id="filterTable"></table></div>
+
+<h2>Min og maks for de synlige løsninger</h2>
+<div class="wrap"><table id="minmaxTable"></table></div>
+
+<h2>Synlige løsninger</h2>
+<div class="wrap rows"><table id="rowsTable"></table></div>
+<p class="note" id="rowsNote"></p>
+
+<h2>TOM-følsomhed</h2>
+<div class="bar">
+  <label>Nøgletal: <select id="tomOut"></select></label>
+  <button id="tomVisible">Beregn for synlige løsninger</button>
+  <button id="tomAll">Vis for alle data</button>
+  <span class="note" id="tomStatus"></span>
+</div>
+<div id="tomBar"></div>
+<div class="wrap"><table id="tomTable"></table></div>
+<p class="note">TOM: For hvert nøgletal sorteres løsningerne, og et tilfældigt vindue med halvdelen af dem sammenlignes
+  med resten (Kolmogorov–Smirnov-afstand pr. input), gentaget mange gange. Tallet er inputtets andel af den samlede
+  følsomhed for nøgletallet. <span id="dummyNote"></span></p>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const C = D.columns, NC = C.length, N = D.ids.length;
+const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? "" :
+  Number(v).toLocaleString("da-DK", { maximumFractionDigits: d });
+const label = (c, v) => c.ticks ? c.ticks.text[c.ticks.vals.indexOf(v)] ?? v : fmt(v);
+const short = s => s.replace(/__/g, " ").replace(/hours_above_/, "timer > ").replace(/hours_below_/, "timer < ");
+const ranges = C.map(c => [Math.min(...c.values), Math.max(...c.values)]);
+let constraints = C.map(() => null);
+let colorName = D.color;
+let sortCol = -1, sortAsc = true;
+let tomView = { pct: D.tom.pct, label: `alle ${N} løsninger, J = ${D.tom.reps}` };
+
+document.getElementById("title").textContent = D.title || "Parametervariation";
+document.getElementById("subtitle").textContent =
+  `${N} løsninger · ${C.filter(c => c.kind === "input").length} input · ` +
+  `${C.filter(c => c.kind === "output").length} nøgletal` + (D.time ? ` · tidsfilter: ${D.time}` : "") +
+  (D.constant.length ? ` · konstante input udeladt: ${D.constant.join(", ")}` : "");
+
+// ---- colour scale (stepped, as the Dash tool) ----
+function colorscale() {
+  const n = D.stops.length, s = [];
+  D.stops.forEach((c, i) => { s.push([i / n, c]); s.push([(i + 1) / n, c]); });
+  return s;
+}
+const colorSel = document.getElementById("colorBy");
+C.filter(c => c.kind === "output").forEach(c => colorSel.add(new Option(short(c.name), c.name)));
+colorSel.value = colorName;
+
+// ---- visibility ----
+function inRange(v, r) {
+  if (!r) return true;
+  const rs = Array.isArray(r[0]) ? r : [r];
+  return rs.some(([a, b]) => v >= Math.min(a, b) && v <= Math.max(a, b));
+}
+function visible() {
+  const out = [];
+  for (let i = 0; i < N; i++) if (C.every((c, j) => inRange(c.values[i], constraints[j]))) out.push(i);
+  return out;
+}
+
+// ---- histograms as shapes on overlaid y-axes, one per dimension (as the Dash tool) ----
+function padRange(r) {
+  const span = Math.max(r[1] - r[0], 1e-9), pad = span / 640 * 3;
+  return [r[0] - pad, r[1] + pad];
+}
+function histShapes(vis) {
+  if (!document.getElementById("histToggle").checked) return [];
+  const shapes = [];
+  C.forEach((c, j) => {
+    let [lo, hi] = ranges[j];
+    const bins = 10;
+    let edges;
+    if (lo === hi) edges = [lo - 0.5, hi + 0.5];
+    else { edges = Array.from({ length: bins + 1 }, (_, k) => lo + (hi - lo) * k / bins); edges[0] -= (hi - lo) * 1e-9; }
+    const counts = new Array(edges.length - 1).fill(0);
+    for (const i of vis) {
+      const v = c.values[i];
+      for (let k = 0; k < counts.length; k++) if (v > edges[k] && v <= edges[k + 1]) { counts[k]++; break; }
+    }
+    const mx = Math.max(...counts);
+    if (!mx) return;
+    counts.forEach((n, k) => {
+      if (!n) return;
+      const len = Math.max(n / mx * 0.8, 0.05);
+      shapes.push({ type: "rect", xref: "x", yref: j === 0 ? "y" : `y${j + 1}`, x0: j, x1: j + len,
+        y0: edges[k], y1: edges[k + 1], fillcolor: "#808080", opacity: 0.22,
+        line: { width: 1, color: "#808080" }, layer: "above" });
+    });
+  });
+  return shapes;
+}
+
+// ---- the plot ----
+function dimensions() {
+  return C.map((c, j) => {
+    const d = { label: short(c.name), values: c.values, range: ranges[j], multiselect: false };
+    if (constraints[j]) d.constraintrange = constraints[j];
+    if (c.ticks) { d.tickvals = c.ticks.vals; d.ticktext = c.ticks.text; }
+    return d;
+  });
+}
+function lineColor() {
+  const c = C.find(c => c.name === colorName);
+  const [lo, hi] = ranges[C.indexOf(c)];
+  return { color: c.values, colorscale: colorscale(), cmin: lo, cmax: hi, showscale: false };
+}
+function layout(vis) {
+  const l = {
+    height: 700, margin: { l: 70, r: 40, t: 190, b: 30 }, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
+    font: { size: 13 }, xaxis: { range: [-0.5, NC - 0.5], visible: false, fixedrange: true },
+    yaxis: { visible: false, range: padRange(ranges[0]), fixedrange: true }, shapes: histShapes(vis),
+  };
+  for (let k = 2; k <= NC; k++)
+    l[`yaxis${k}`] = { anchor: "free", overlaying: "y", visible: false, range: padRange(ranges[k - 1]), fixedrange: true };
+  return l;
+}
+const gd = document.getElementById("pcp");
+Plotly.newPlot(gd, [{
+  type: "parcoords", line: lineColor(), dimensions: dimensions(), labelangle: -40,
+  unselected: { line: { color: "#bbb", opacity: 0 } }, domain: { x: [0.5 / NC, 1 - 0.5 / NC] },
+}], layout(visible()), { responsive: true, displaylogo: false });
+
+let busy = false;
+gd.on("plotly_restyle", () => {
+  if (busy) return;
+  const dims = gd.data[0].dimensions;
+  // axes may have been reordered by dragging: match by label
+  C.forEach((c, j) => {
+    const d = dims.find(d => d.label === short(c.name));
+    constraints[j] = d && d.constraintrange ? d.constraintrange : null;
+  });
+  refresh(false);
+});
+
+function applyConstraints() {
+  busy = true;
+  const dims = gd.data[0].dimensions;
+  const update = {};
+  C.forEach((c, j) => {
+    const k = dims.findIndex(d => d.label === short(c.name));
+    update[`dimensions[${k}].constraintrange`] = [constraints[j]];
+  });
+  Plotly.restyle(gd, update).then(() => { busy = false; refresh(false); });
+}
+
+// ---- tables ----
+function filterTable() {
+  const t = document.getElementById("filterTable");
+  let h = "<tr><th class='lab'></th>" + C.map(c => `<th title="${c.name}">${short(c.name)}</th>`).join("") + "</tr>";
+  for (const [row, idx] of [["Min", 0], ["Maks", 1]]) {
+    h += `<tr><td class="lab">${row}</td>` + C.map((c, j) => {
+      const r = constraints[j] && !Array.isArray(constraints[j][0]) ? constraints[j] : null;
+      const v = r ? (idx === 0 ? Math.min(...r) : Math.max(...r)) : "";
+      return `<td><input data-j="${j}" data-i="${idx}" value="${v === "" ? "" : +v.toFixed(3)}"></td>`;
+    }).join("") + "</tr>";
+  }
+  t.innerHTML = h;
+  t.querySelectorAll("input").forEach(inp => inp.addEventListener("change", () => {
+    const j = +inp.dataset.j;
+    const lo = t.querySelector(`input[data-j="${j}"][data-i="0"]`).value.trim().replace(",", ".");
+    const hi = t.querySelector(`input[data-j="${j}"][data-i="1"]`).value.trim().replace(",", ".");
+    constraints[j] = (lo === "" && hi === "") ? null :
+      [lo === "" ? ranges[j][0] : +lo, hi === "" ? ranges[j][1] : +hi];
+    applyConstraints();
+  }));
+}
+function minmaxTable(vis) {
+  const t = document.getElementById("minmaxTable");
+  let h = "<tr><th class='lab'></th>" + C.map(c => `<th title="${c.name}">${short(c.name)}</th>`).join("") + "</tr>";
+  for (const [name, f] of [["Maks", Math.max], ["Min", Math.min]]) {
+    h += `<tr><td class="lab">${name}</td>` + C.map(c => {
+      if (!vis.length) return "<td></td>";
+      return `<td>${label(c, f(...vis.map(i => c.values[i])))}</td>`;
+    }).join("") + "</tr>";
+  }
+  t.innerHTML = h;
+}
+function rowsTable(vis) {
+  const t = document.getElementById("rowsTable");
+  let rows = vis.slice();
+  if (sortCol >= 0) rows.sort((a, b) => (C[sortCol].values[a] - C[sortCol].values[b]) * (sortAsc ? 1 : -1));
+  const shown = rows.slice(0, 500);
+  let h = "<tr><th data-s='-1'>model</th>" + C.map((c, j) =>
+    `<th data-s="${j}" title="${c.name}">${short(c.name)}${sortCol === j ? (sortAsc ? " ▲" : " ▼") : ""}</th>`).join("") + "</tr>";
+  for (const i of shown) h += `<tr><td>${D.ids[i]}</td>` + C.map(c => `<td>${label(c, c.values[i])}</td>`).join("") + "</tr>";
+  t.innerHTML = h;
+  t.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+    const s = +th.dataset.s;
+    if (s < 0) return;
+    sortAsc = sortCol === s ? !sortAsc : true; sortCol = s; rowsTable(visible());
+  }));
+  document.getElementById("rowsNote").textContent = rows.length > 500 ? `Viser 500 af ${rows.length} rækker.` : "";
+}
+
+function refresh(redrawFilter = true) {
+  const vis = visible();
+  document.getElementById("visCount").textContent = `${vis.length} af ${N}`;
+  busy = true;
+  Plotly.relayout(gd, { shapes: histShapes(vis) }).then(() => { busy = false; });
+  if (redrawFilter || document.activeElement?.tagName !== "INPUT") filterTable();
+  minmaxTable(vis);
+  rowsTable(vis);
+}
+
+colorSel.addEventListener("change", () => {
+  colorName = colorSel.value;
+  busy = true;
+  Plotly.restyle(gd, { line: [lineColor()] }).then(() => { busy = false; });
+});
+document.getElementById("histToggle").addEventListener("change", () => refresh());
+document.getElementById("reset").addEventListener("click", () => { constraints = C.map(() => null); applyConstraints(); });
+document.getElementById("csv").addEventListener("click", () => {
+  const vis = visible();
+  const lines = [["model", ...C.map(c => c.name)].join(";")];
+  for (const i of vis) lines.push([D.ids[i], ...C.map(c => String(label(c, c.values[i])))].join(";"));
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "synlige_loesninger.csv"; a.click();
+});
+
+// ---- TOM (port of PlotlyPCP.py _tom_rep_local) ----
+function ks2(a, b) {
+  if (!a.length || !b.length) return 0;
+  a = Float64Array.from(a).sort(); b = Float64Array.from(b).sort();
+  const right = (arr, x) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; };
+  let dmax = 0, dmin = 0;
+  for (const x of [...a, ...b]) {
+    const d = right(a, x) / a.length - right(b, x) / b.length;
+    if (d > dmax) dmax = d; if (d < dmin) dmin = d;
+  }
+  return Math.max(Math.min(Math.max(-dmin, 0), 1), dmax);
+}
+function tomJS(idx, reps) {
+  const ins = C.filter(c => c.kind === "input"), outs = C.filter(c => c.kind === "output");
+  const n = idx.length, q = Math.floor(n / 2);
+  const X = ins.map(c => idx.map(i => c.values[i]));
+  if (D.settings.dummy) X.push(idx.map(() => Math.floor(Math.random() * 100) / 100));
+  const order = outs.map(c => idx.map((_, k) => k).sort((a, b) => c.values[idx[a]] - c.values[idx[b]] || a - b));
+  const ks = outs.map(() => new Array(X.length).fill(0));
+  for (let r = 0; r < reps; r++) {
+    outs.forEach((_, k) => {
+      const start = Math.floor(Math.random() * (n + 1));
+      let beh;
+      if (start + q <= n) beh = order[k].slice(start, start + q);
+      else { const end = -(n - (start + q)) + 1; beh = order[k].slice(start).concat(order[k].slice(0, end)); }
+      const inB = new Uint8Array(n); beh.forEach(i => inB[i] = 1);
+      X.forEach((x, i) => {
+        const a = [], b = [];
+        for (let m = 0; m < n; m++) (inB[m] ? a : b).push(x[m]);
+        ks[k][i] += ks2(a, b);
+      });
+    });
+  }
+  return ks.map(row => { const s = row.reduce((p, v) => p + v, 0) || 1; return row.map(v => +(v / s * 100).toFixed(2)); });
+}
+const tomSel = document.getElementById("tomOut");
+D.tom.outputs.forEach(o => tomSel.add(new Option(short(o), o)));
+function drawTom() {
+  const k = D.tom.outputs.indexOf(tomSel.value);
+  const pct = tomView.pct[k];
+  const order = D.tom.inputs.map((_, i) => i).sort((a, b) => pct[b] - pct[a]);
+  Plotly.react("tomBar", [{
+    type: "bar", x: order.map(i => D.tom.inputs[i]), y: order.map(i => pct[i]),
+    marker: { color: order.map(i => D.tom.inputs[i] === "Dummy" ? "#bbbbbb" : "#2b6cb0") },
+    text: order.map(i => fmt(pct[i], 1) + " %"), textposition: "outside",
+  }], { height: 340, margin: { l: 60, r: 20, t: 40, b: 90 }, title: { text: `TOM % for ${short(tomSel.value)} (${tomView.label})`, font: { size: 14 } },
+        yaxis: { title: "TOM [%]", rangemode: "tozero" } }, { displaylogo: false, responsive: true });
+  const t = document.getElementById("tomTable");
+  let h = "<tr><th class='lab'>Nøgletal</th>" + D.tom.inputs.map(n => `<th>${n}</th>`).join("") + "</tr>";
+  D.tom.outputs.forEach((o, r) => {
+    h += `<tr><td class="lab" title="${o}">${short(o)}</td>` + tomView.pct[r].map(v => `<td>${fmt(v, 1)}</td>`).join("") + "</tr>";
+  });
+  t.innerHTML = h;
+}
+tomSel.addEventListener("change", drawTom);
+document.getElementById("tomAll").addEventListener("click", () => {
+  tomView = { pct: D.tom.pct, label: `alle ${N} løsninger, J = ${D.tom.reps}` };
+  document.getElementById("tomStatus").textContent = ""; drawTom();
+});
+document.getElementById("tomVisible").addEventListener("click", () => {
+  const vis = visible(), st = document.getElementById("tomStatus");
+  if (vis.length < D.settings.minN) { st.textContent = `Kun ${vis.length} synlige løsninger; TOM kræver mindst ${D.settings.minN}.`; return; }
+  st.textContent = "Beregner …";
+  setTimeout(() => {
+    tomView = { pct: tomJS(vis, D.settings.repsInteractive), label: `${vis.length} synlige løsninger, J = ${D.settings.repsInteractive}` };
+    st.textContent = ""; drawTom();
+  }, 30);
+});
+document.getElementById("dummyNote").textContent = D.settings.dummy ?
+  "Dummy er et tilfældigt input uden betydning: input på niveau med Dummy har ingen målbar effekt." : "";
+
+refresh();
+drawTom();
+</script>
+</body>
+</html>

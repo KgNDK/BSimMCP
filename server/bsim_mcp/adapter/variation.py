@@ -391,6 +391,7 @@ _JOBS: dict[str, threading.Thread] = {}
 # before reading the model: empty log, no result, until the timeout. It could not be reproduced on
 # demand, so starts are spread out, and a run that has used almost no CPU after HANG_AFTER_S is
 # stopped and started again (the log is not a usable sign: BSimCLI buffers it, CliContext.h:66-67).
+# A run whose results are all 'nan' (cli status NAN_RESULTS, random in BSimCLI) is also run again.
 STAGGER_S = 0.5
 HANG_AFTER_S = 60.0
 HANG_CPU_S = 1.0
@@ -432,13 +433,16 @@ def _simulate(model: Path, runs_root: Path, **kw):
                     r.proc.kill()
                     res = cli.wait(r)
                     break
-        if not hung:
+        if not hung and res.status != "NAN_RESULTS":
             return res, attempt
         if attempt < ATTEMPTS:
             shutil.rmtree(r.run_dir, ignore_errors=True)
-    res.status, res.ok = "HANG", False
-    res.message = (f"BSimCLI hung at start-up {ATTEMPTS} times (no CPU use after {HANG_AFTER_S:g} s); "
-                   "try fewer workers")
+    if hung:
+        res.status, res.ok = "HANG", False
+        res.message = (f"BSimCLI hung at start-up {ATTEMPTS} times (no CPU use after {HANG_AFTER_S:g} s); "
+                       "try fewer workers")
+    else:
+        res.message = f"{res.message} (tried {ATTEMPTS} times)"
     return res, ATTEMPTS
 
 
@@ -620,7 +624,7 @@ def _metric_name(m: dict, col) -> str:
 
 
 def _evaluate(m: dict, values: list[float]) -> float | None:
-    if not values:
+    if not values or any(v != v for v in values):  # empty, or NaN: no valid number
         return None
     ev = m["evaluation"]
     if ev == "sum":
@@ -781,7 +785,9 @@ def aggregate(vdir: str | Path, metrics: list[dict] | None = None, time_spec=Non
         entry["sensitivitet"] = sens[:5]
         summary.append(entry)
     return {"xlsx": xlsx, "dataexplorer": txt, "rows": len(table), "ok_models": len(done), "missing": missing,
-            "time": tdesc, "metrics": colnames, "summary": summary}
+            "time": tdesc, "metrics": colnames, "summary": summary,
+            "_table": {"header": header, "rows": table, "parameters": spec["parameters"], "outputs": colnames,
+                       "source": spec["source"], "baseline": [m.get("baseline", False) for m, _ in rows]}}
 
 
 def _write_xlsx(path: Path, header, table, spec, metrics, tdesc) -> Path:

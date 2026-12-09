@@ -9,6 +9,7 @@ dependencies = [
     "lxml>=5",
     "scipy>=1.11",
     "openpyxl>=3.1",
+    "plotly>=5.20",
 ]
 
 [project.scripts]

@@ -219,11 +219,12 @@ def _free_params_name(model: Model, base: str = "MCP_results") -> str:
 def start(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
           options: int | None = None, variables: list[str] | None = None,
           timeout: float = DEFAULT_TIMEOUT_S, cli: Path | None = None,
-          database_from: Path | None = None) -> Run:
+          database_from: Path | None = None, own_database: bool = False) -> Run:
     """Copy the model into a fresh run folder and start BSimCLI on the copy, without waiting.
 
     database_from: resolve the database as if the model were at this path (a variation's models
     are copies of a baseline elsewhere, and the database sits next to the baseline).
+    own_database: copy the database into the run folder, so parallel runs do not share one file.
 
     The input model is never touched: BSimCLI writes .g97/.s97 next to the model
     it runs, so it only ever sees the copy. When the process ends (or is stopped
@@ -258,6 +259,10 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
     database = resolve_database(source_model, stored)
     if database is None and database_from is not None:
         database = resolve_database(Path(database_from), stored)
+    if own_database and database is not None:
+        local = run_dir / database.name
+        shutil.copy2(database, local)
+        database = local
     args = build_args(cli, copy, results, log, params=params, options=options, database=database)
 
     proc = subprocess.Popen(args, cwd=run_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -365,8 +370,28 @@ def interpret(code: int, stderr: str, seconds: float, run_dir: Path, model: Path
         ok, name = False, "NO_DATA"
         message = ("BSimCLI finished but wrote no result rows: the result list (Params) is empty or none of "
                    "its variables are logged. Run again with `variables`.")
+    elif ok:
+        bad = _nan_rows(results)
+        if bad:
+            # BSimCLI 8.26.12.1 now and then (about 1-4 % of runs, also one at a time) exits 0 with
+            # every value '-nan'; the same model run again gives normal numbers
+            # (docs/parameter-variation.md).
+            ok, name = False, "NAN_RESULTS"
+            message = (f"BSimCLI finished but {bad} result row(s) contain 'nan' (no valid numbers). "
+                       "This happens at random in BSimCLI; run the model again.")
     return RunResult(ok, code, name, message, seconds, run_dir, model,
                      results if results.is_file() else None, log, _outputs(run_dir, model))
+
+
+def _nan_rows(results: Path) -> int:
+    """Data rows with a 'nan' value (BSimCLI writes '-nan' / 'nan' when the calculation breaks down)."""
+    n = 0
+    with results.open("rb") as f:
+        next(f, None)  # header: object names may contain 'nan'
+        for line in f:
+            if b"nan" in line.lower():
+                n += 1
+    return n
 
 
 def _data_rows(results: Path) -> int:

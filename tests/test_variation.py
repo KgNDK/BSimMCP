@@ -196,6 +196,8 @@ def test_real_variation_end_to_end(real_cli, tmp_path):
     heat = next(s for s in res["summary"] if s["nøgletal"].startswith("sum__qHeating"))
     assert heat["min"] < heat["maks"]
     assert {s["parameter"] for s in heat["sensitivitet"]} == {"Sætpunkt", "Effekt"}
+    p = server.variation_pcp(c["dir"], time="inuse", tom_repetitions=20)
+    assert p["ok"] and Path(p["html"]).is_file() and p["models"] == 4, p
 
 
 def test_hang_watchdog_restarts_a_run_that_uses_no_cpu(tmp_path, monkeypatch):

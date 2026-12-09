@@ -98,8 +98,41 @@ Indeks fra frø følger Excel præcist: `i = 1, hvis s = 0, ellers ceil(s·n)`.
     - Loggen kan ikke bruges som tegn, fordi BSimCLI bufrer den (`fprintf` uden flush,
       `CliContext.h:66-67`).
     - Bagefter: 4 × 6 kørsler med fire workers var alle OK.
+- **NaN-resultater:** BSimCLI 8.26.12.1 afslutter af og til med exit 0, men skriver `-nan` i alle
+  timer (testet på brugerens `Baseline.xml` med 81 modeller).
+  - Med fire workers: 2/81, 0/81, 0/81 og 3/81 (med databasekopi pr. kørsel).
+  - Én ad gangen: 3/81 og 1/81.
+  - Det er hver gang andre modeller, og den samme model giver normale tal, når den køres igen.
+  - Årsagen er ikke samtidighed eller den delte database. Det ligner en fejl i BSimCLI (fx
+    uinitialiseret hukommelse) og bør meldes som et issue.
+  - `cli.interpret` giver status `NAN_RESULTS` (ikke OK). Variationen kører sådanne modeller igen
+    op til tre gange, og `variation_results` regner aldrig med NaN.
 - **Resultater:**
   - Samme nøgletal og tidsfilter som det gamle script, og samme kolonnenavne.
   - Uddata er `<navn>.xlsx` og `<navn>_dataexplorer.txt` (tab, decimalpunktum).
   - Værktøjet svarer kort med min, median og maks pr. nøgletal og Spearman-korrelation mellem input
     og nøgletal (sensitivitet).
+
+## PCP (fra `Local_PlotlyPCP/PlotlyPCP.py` og appendiks A "PCP tool")
+
+Det oprindelige værktøj er en lokal Dash-app. Pluginnet laver i stedet én selvstændig HTML-fil
+(aftalt: ingen server). plotly.js er lagt ind i filen, så den virker offline.
+
+| Dash-værktøjet | `variation_pcp` |
+|---|---|
+| Excel med fanerne Inputs og Results og `RESULT_COLUMNS` | Data fra `variation_results` (samme nøgletal og tidsfilter); `outputs` vælger kolonner |
+| `DROP_INPUT_*` | Input, der ikke varierer, udelades automatisk og listes |
+| Tekst-input bliver koder med etiketter | Det samme, i rækkefølgen fra `values` |
+| `COLOR_VALUE` og den trinvise farveskala med 20 trin (grøn = lavest) | `color_by` og samme skala; kan skiftes på siden |
+| Histogrammer som shapes på overlejrede y-akser | Det samme; følger filteret |
+| Filtertabel (min/maks), synlige løsninger, min/maks-tabel | Det samme, plus CSV-eksport af de synlige |
+| TOM (`_tom_rep_local`, Q = N/2, KS-afstand, normaliseret pr. output, Dummy) | Porteret til numpy (alle data) og JavaScript (synlige løsninger, J = 100, mindst 30) |
+
+**Kontrol af TOM-porten** på de 78 modeller med resultat:
+- Rangeringen er den samme som med de originale `_ks2_distance` og `_tom_rep_local`, og tallene ligger
+  inden for støjen (Personer 62,6 % original mod 64,3 % plugin).
+- Browser-versionen (node) gav 63,9 % mod Pythons 64,3 %.
+- `ks2` er lig med `scipy.stats.ks_2samp`.
+
+Den globale TOM med fællesmængde over alle outputs bruges ikke, fordi Dash-appen viser den lokale pr.
+output. Konvergensplottene (matplotlib) er udeladt.

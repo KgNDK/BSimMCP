@@ -121,3 +121,9 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - Parallel kørsel er testet med Testroom (4 samtidige = samme tid som 1) og med brugerens `Baseline.xml`. Én hængning ved opstart førte til forskudt start og en vagt, der bruger CPU-tid.
 - Databasen findes ud fra basismodellens mappe (ny `database_from` i `cli.start`).
 - Afhængigheder: scipy og openpyxl.
+
+## PCP og NaN-resultater (efter v0.1.0)
+- `variation_pcp` skriver et interaktivt parallelkoordinatplot som én offline HTML-fil, porteret fra brugerens Dash-værktøj `PlotlyPCP.py`. Indeholder histogrammer, filtre, tabeller og TOM-følsomhed (Python for alle data, JavaScript for de synlige). Den nye afhængighed plotly bruges kun til plotly.js.
+- TOM-porten er kontrolleret mod de originale funktioner og mellem Python og JavaScript (`docs/parameter-variation.md`).
+- **Fund:** BSimCLI giver af og til exit 0 med `-nan` i alle værdier (1–4 % af kørslerne, også én ad gangen). Det fanges nu som `NAN_RESULTS`, og variationen kører modellen igen. Det bør meldes som et BSim-issue.
+- Forsøg med en databasekopi pr. kørsel (`own_database` i `cli.start`) ændrede ikke noget. Parameteren er beholdt, men bruges ikke som standard.

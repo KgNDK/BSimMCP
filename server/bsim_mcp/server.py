@@ -539,10 +539,46 @@ def variation_results(variation_dir: str, metrics: list[dict] | None = None, tim
         r = pv.aggregate(variation_dir, metrics, time, name)
     except (pv.VariationError, ResultsError, OSError) as e:
         return _error(e)
-    out = {"ok": True, **{k: (str(v) if isinstance(v, Path) else v) for k, v in r.items()}}
+    out = {"ok": True, **{k: (str(v) if isinstance(v, Path) else v) for k, v in r.items() if not k.startswith("_")}}
     if r["missing"]:
         out["missing"] = _short(r["missing"], 10)
     return out
+
+
+@mcp.tool()
+def variation_pcp(variation_dir: str, metrics: list[dict] | None = None, time: str | dict = "all",
+                  outputs: list[str] | None = None, color_by: str | None = None, name: str = "pcp",
+                  tom_repetitions: int = 300, open_in_browser: bool = False) -> dict:
+    """Interactive parallel coordinate plot (PCP) of a variation as ONE self-contained HTML file
+    (<variation>/<name>.html; works offline, no server). One axis per varied input and per key
+    figure, one line per model coloured by color_by (green = lowest); histograms on the axes;
+    filter by dragging on the axes or typing min/max; tables of the visible models and their min/max;
+    CSV export of the visible models; TOM sensitivity (share of each input in the total sensitivity
+    per key figure, with a random Dummy input as noise reference) for all data and, in the page, for
+    the visible models only. metrics and time as in variation_results (the same key figures are
+    computed and also written to <name>_data.xlsx); outputs: which result columns to show (default
+    all), color_by: one of them. Inputs that do not vary are left out; text inputs become categories.
+    Returns the path and the TOM ranking; open_in_browser=True opens the file."""
+    from bsim_mcp.adapter import pcp
+    try:
+        if not 10 <= tom_repetitions <= 5000:
+            raise pcp.PcpError("tom_repetitions must be 10-5000")
+        r = pv.aggregate(variation_dir, metrics, time, name + "_data")
+        vdir = Path(r["xlsx"]).parent
+        out = pcp.build(r["_table"], vdir / f"{name}.html", outputs=outputs, color_by=color_by,
+                        reps=tom_repetitions, title=f"Parametervariation: {Path(r['_table']['source']).name}",
+                        time_desc=r["time"])
+    except (pv.VariationError, pcp.PcpError, ResultsError, OSError) as e:
+        return _error(e)
+    if open_in_browser:
+        import webbrowser
+        webbrowser.open(out["html"].as_uri())
+    res = {"ok": True, **{k: (str(v) if isinstance(v, Path) else v) for k, v in out.items()},
+           "data_xlsx": str(r["xlsx"])}
+    if out["models"] < 30:
+        res["note"] = (f"Only {out['models']} models: TOM is unreliable below about 30 "
+                       "(the page recomputes it for at least 30 visible models)")
+    return res
 
 
 def main() -> None:

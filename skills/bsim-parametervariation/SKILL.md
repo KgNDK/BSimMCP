@@ -14,6 +14,7 @@ efterbehandlingsscriptet. Alt kører gennem fire værktøjer:
 | 2. Simulér (i baggrunden, parallelt) | `run_variation(dir, models, workers)` |
 | 3. Følg med | `get_variation_status(dir)` |
 | 4. Saml resultaterne | `variation_results(dir, metrics, time)` |
+| 5. Udforsk interaktivt (PCP) | `variation_pcp(dir, metrics, time, color_by)` |
 
 Detaljer og kilder står i `docs/parameter-variation.md`.
 
@@ -74,6 +75,28 @@ Detaljer og kilder står i `docs/parameter-variation.md`.
   - søjler med ρ pr. parameter
 - **Få modeller:** Med under ca. 10 modeller er ρ usikker. Sig det.
 
+## PCP (parallelkoordinatplot) til udforskning
+
+`variation_pcp` skriver én HTML-fil (`<variation>/pcp.html`). Den åbnes med dobbeltklik, virker
+offline og kræver ingen server. Brug samme `metrics` og `time` som i `variation_results`, og vælg
+`color_by` efter brugerens hovedspørgsmål, fx timer over 27 °C. Giv stien, og tilbyd
+`open_in_browser=true`.
+
+Fortæl kort, hvad siden kan:
+- Træk lodret på en akse for at filtrere, eller skriv min/maks i filtertabellen.
+- Histogrammerne og tabellerne over synlige løsninger og deres min/maks følger filteret.
+- De synlige løsninger kan gemmes som CSV.
+- **TOM-følsomhed:** Den viser inputtets andel (%) af den samlede følsomhed pr. nøgletal.
+  - Dummy er et tilfældigt input. Et input på niveau med Dummy har ingen målbar effekt.
+  - "Beregn for synlige løsninger" genberegner TOM på det filtrerede udsnit, fx "blandt løsningerne
+    med under 25 timer over 27 °C: hvad betyder så mest?". Det kræver mindst 30 synlige løsninger.
+- **Antal modeller:** TOM kræver mange modeller. Under ca. 30 er tallene støj, og værktøjet siger det
+  i `note`. Ved 80 modeller på brugerens testmodel lå et input uden effekt på 10 % og Dummy på 14 %.
+
+I svaret skal du nævne de 2–3 største input pr. nøgletal fra `tom` og sammenligne dem med Dummy.
+Spearman ρ fra `variation_results` viser retningen (op eller ned). TOM viser styrken, også når
+sammenhængen ikke er monoton.
+
 ## Faldgruber
 
 - **Databasen** skal ligge ved den gemte sti eller ved siden af basismodellen. Varianterne bruger
@@ -81,6 +104,9 @@ Detaljer og kilder står i `docs/parameter-variation.md`.
 - **Fejlede modeller** (`failed` i status) får tomme rækker i Excel og udelades i Data
   Explorer-filen. Vis årsagen.
   - `HANG` betyder, at BSimCLI hang ved opstart tre gange. Prøv igen med færre `workers`.
+  - `NAN_RESULTS` betyder, at BSimCLI skrev `-nan` i alle værdier, selvom kørslen sluttede med exit 0.
+    Det sker tilfældigt i ca. 1–4 % af kørslerne, også ved én kørsel ad gangen. Modellen køres
+    automatisk igen op til tre gange. `attempts` i status viser, hvor mange forsøg der blev brugt.
 - **`workers`:** Ét pr. CPU-kerne er et fornuftigt maksimum. Standard er 4.
 - **Resultatlisten:** Har modellen en tom liste, tilføjes standardlisten. Skal nøgletallene bruge
   andre variabler (fx `RelHumid`), så giv `variables` til `run_variation`.
