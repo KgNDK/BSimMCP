@@ -107,3 +107,6 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - Uden personer er brugstiden ukendt. Perioderne får status `ikke vurderet` uden tilladte timer, så "højst 100" ikke vises misvisende.
 - Fejlen "ingen personer" har nu en kilde.
 - README og skills beder om den fulde sti til modellen i stedet for at søge på disken.
+
+## Version 0.0.1 (2026-12-09)
+- Første version: 16 MCP-værktøjer, 4 skills, installeret og testet fra ende til anden ved CHECKPOINT 4.
