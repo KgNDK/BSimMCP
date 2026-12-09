@@ -7,6 +7,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 
 from bsim_mcp.adapter import checks, cli, guidelines, variables
+from bsim_mcp.adapter import variation as pv
 from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
                                      summarize)
@@ -445,6 +446,103 @@ def diff_models(path_a: str, path_b: str) -> dict:
         return {"ok": True, **diff(_load(path_a), _load(path_b))}
     except ModelError as e:
         return _error(e)
+
+
+# ---- parameter variation -------------------------------------------------------------------------
+
+@mcp.tool()
+def create_variation(path: str, parameters: list[dict], samples: int = 20, sampling: str = "sobol",
+                     seed: int = 0, start_row: int = 1, include_baseline: bool = True,
+                     output_dir: str | None = None) -> dict:
+    """Make a parameter variation: many variants of one baseline model (the input is never changed).
+    Writes <model folder>/variations/<model>_<time>/models/0000 (baseline), 0001, ... plus
+    input_matrix.csv and variation.json. Next: run_variation.
+    parameters: list of {"name", "xpath" (str or list; field elements, all hits are set, e.g.
+    "DIS2/INFILTRATION/basic_air_change" or "/DIS2/HEATING_CTRL[id='HeatCtrl357']/set_point"; omit
+    for a helper used only in expressions), exactly one of:
+      "range": [min, max]            continuous; with "step": n discrete levels min, min+step, ...
+      "values": [a, b, ...]          one of the listed values (numbers or text like '31.01.100')
+      "normal": {"mean","std","min","max"}  normal distribution cut at min/max
+      "table": [[..], [..]]          row and column picked by two seeds ("dim": [row_dim, col_dim])
+      "expression": "ceil(Areal/2)"  from other parameters' names, s (own seed), d1, d2 (dim seeds);
+                                     functions min max abs round ceil floor sqrt log exp norm_inv
+      "value": x                     the same value in all models
+    optional "dim": n (parameters with the same dim share one seed and vary together, like
+    'Parameter Dim.' in the Excel sheet), "decimals": n (rounding)}.
+    sampling: sobol (scrambled, scipy) | random | grid (all combinations of discrete levels; samples
+    ignored). seed and start_row make the series reproducible and continuable (start_row=21 gives
+    the next 20 after a first run of 20). Each model is validated and compared with the baseline."""
+    try:
+        out = pv.create(path, parameters, samples, sampling, seed, start_row, include_baseline, output_dir)
+    except (pv.VariationError, ModelError, OSError) as e:
+        return _error(e)
+    spec = out["spec"]
+    names = [p["name"] for p in spec["parameters"]]
+    rows = spec["models"]
+    preview = [{"model": m["id"], **{n: m["values"].get(n) for n in names}} for m in rows[:6]]
+    ranges = {}
+    for n in names:
+        vals = [m["values"].get(n) for m in rows if not m.get("baseline")]
+        nums = [v for v in vals if isinstance(v, (int, float))]
+        ranges[n] = ({"min": min(nums), "max": max(nums)} if len(nums) == len(vals) and nums
+                     else {"distinct": len({str(v) for v in vals})})
+    extra = {"warnings": out["warnings"]} if out["warnings"] else {}
+    return {"ok": True, **extra, "dir": str(out["dir"]), "models": len(rows), "baseline_included": include_baseline,
+            "sampling": spec["sampling"], "dims": spec["dims"], "baseline_values": spec["baseline_values"],
+            "ranges": ranges, "preview": preview,
+            "next": "run_variation(dir, models='0-3') to test a few first, then run_variation(dir) for the rest"}
+
+
+@mcp.tool()
+def run_variation(variation_dir: str, models: str | None = None, workers: int = 4,
+                  variables: list[str] | None = None, params: str | None = None, keep_raw: bool = False,
+                  timeout_minutes: float = 60, rerun: bool = False) -> dict:
+    """Simulate the models of a variation with BSimCLI, several at a time (workers, 1-16; one per CPU
+    core is a good maximum). Runs in the background: returns at once; follow with
+    get_variation_status. models: e.g. '0-3' or '1-100, 150' (default: all not yet OK); models that
+    ran OK are skipped unless rerun=True. variables/params as in run_simulation (an empty result list
+    in the model gets the default variables). The large .g97/.s97 files are deleted after an OK run
+    unless keep_raw=True."""
+    try:
+        r = pv.run(variation_dir, models, workers, variables, params, keep_raw, timeout_minutes * 60, rerun)
+    except (pv.VariationError, cli.BSimCliNotConfigured, OSError) as e:
+        return _error(e)
+    return {"ok": True, "dir": str(r["dir"]), "queued": r["queued"], "workers": r["workers"],
+            "next": "get_variation_status(dir) until running is false, then variation_results(dir)"}
+
+
+@mcp.tool()
+def get_variation_status(variation_dir: str) -> dict:
+    """Progress of a variation: counts per status (OK, RUNNING, QUEUED, NOT_RUN, failures,
+    INTERRUPTED if the server stopped mid-run: run_variation again continues), estimated minutes
+    left, and up to 10 failed models with the reason."""
+    try:
+        return {"ok": True, **pv.status(variation_dir)}
+    except (pv.VariationError, OSError) as e:
+        return _error(e)
+
+
+@mcp.tool()
+def variation_results(variation_dir: str, metrics: list[dict] | None = None, time: str | dict = "all",
+                      name: str = "resultater") -> dict:
+    """Aggregate the variation's results: one row per model with its input values and key figures.
+    Writes <name>.xlsx and <name>_dataexplorer.txt (tab-separated, decimal point, for
+    buildingdesign.moe.dk/dataexplorer) in the variation folder; returns per key figure min,
+    median, max (with model ids), the baseline value and a sensitivity ranking (Spearman rho of
+    each input against the key figure; text values are ranked by their order in 'values').
+    metrics: list of {"variable": "Top", "object": "ThermalZone1", "evaluation": sum|max|min|mean|
+    hours_above|hours_below, "value": 27 (for hours_above/below; the limit itself is not counted)}.
+    Default: per zone hours above 26 and 27 °C and max of Top, and kWh of qHeating/qCooling.
+    time: 'all' | 'inuse' (Mon-Fri hours 9-16 = 08:00-16:00) | {"weekdays": [1..7 or 'man'..],
+    "hours": [first, last] (hour n ends at n:00), "exclude": [["07-01", "08-15"]], "reverse": false}."""
+    try:
+        r = pv.aggregate(variation_dir, metrics, time, name)
+    except (pv.VariationError, ResultsError, OSError) as e:
+        return _error(e)
+    out = {"ok": True, **{k: (str(v) if isinstance(v, Path) else v) for k, v in r.items()}}
+    if r["missing"]:
+        out["missing"] = _short(r["missing"], 10)
+    return out
 
 
 def main() -> None:

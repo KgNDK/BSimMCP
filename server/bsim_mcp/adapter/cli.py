@@ -218,8 +218,12 @@ def _free_params_name(model: Model, base: str = "MCP_results") -> str:
 
 def start(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
           options: int | None = None, variables: list[str] | None = None,
-          timeout: float = DEFAULT_TIMEOUT_S, cli: Path | None = None) -> Run:
+          timeout: float = DEFAULT_TIMEOUT_S, cli: Path | None = None,
+          database_from: Path | None = None) -> Run:
     """Copy the model into a fresh run folder and start BSimCLI on the copy, without waiting.
+
+    database_from: resolve the database as if the model were at this path (a variation's models
+    are copies of a baseline elsewhere, and the database sits next to the baseline).
 
     The input model is never touched: BSimCLI writes .g97/.s97 next to the model
     it runs, so it only ever sees the copy. When the process ends (or is stopped
@@ -250,7 +254,10 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
         shutil.copy2(source_model, copy)
     results = run_dir / f"{source_model.stem}{RESULTS_SUFFIX}"
     log = run_dir / f"{source_model.stem}.log"
-    database = resolve_database(source_model, model.project().get("database", ""))
+    stored = model.project().get("database", "")
+    database = resolve_database(source_model, stored)
+    if database is None and database_from is not None:
+        database = resolve_database(Path(database_from), stored)
     args = build_args(cli, copy, results, log, params=params, options=options, database=database)
 
     proc = subprocess.Popen(args, cwd=run_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
