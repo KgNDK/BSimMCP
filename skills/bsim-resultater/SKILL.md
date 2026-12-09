@@ -76,3 +76,13 @@ Ved flere kørsler (fx før og efter en ændring med `set_value`):
 
 `export_results(run_dir, variables=[...])` skriver en ren CSV (UTF-8, decimalpunktum, ISO-tid) i
 kørselsmappen til Excel eller egne scripts. Giv stien, ikke indholdet.
+
+## Rapport
+
+Tilbyd en Word-rapport, når brugeren skal dele eller aflevere resultatet:
+`make_report(run_dir, room_types={...})`. Den indeholder modellen (periode, vejrfil, zoner,
+konstruktioner, systemer og skemaer), tjekket af modellen, nøgletal pr. zone, en månedsgraf for
+varme og køling, en varighedskurve og vurderingen mod branchevejledningen. Med
+`variation_dir=...` kommer variationens spredning og følsomhed med. Uden `room_types` udelades
+tjek og vurdering. Rapporten gemmes i kørselsmappen. Giv stien, og sig at den er lavet
+automatisk og bør gennemlæses, før den sendes videre.

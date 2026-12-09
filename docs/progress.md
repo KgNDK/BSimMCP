@@ -164,3 +164,9 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - Databasen (Access 97/2000) læses med access-parser 0.0.6 (Apache-2.0), kun til læsning. Ingen driver kræves. Krydstjekket række for række mod 32-bit Jet ODBC: identisk for de tabeller, der bruges. `glazing_material` i Jet 3-filer læses forkert, så vinduer er udeladt.
 - Verificeret: vores tykkelse, modstand og U er lig BSimCLI `--resave` for alle konstruktioner, også ved et nyt element.
 - Kataloget over resultatvariabler følger den installerede BSim 8.26.12.1. BSim-checkouten står på `dev-fixes-for-8.26.12.1` med `TopMin`/`TopMax` (BSim-commit aef0ace), som ikke findes i den installerede `tsbi5.dll`. Testen accepterer nu nyere navne i kildekoden, når de mangler i den installerede version.
+
+## v0.3 fase 6 – Word-rapport
+- `make_report(run_dir, room_types, klasse, variation_dir, title, output_path)` i `server/bsim_mcp/report.py`. Den bygger kun på pluginets egne værktøjer, så rapporten siger det samme som de gør.
+- Nye afhængigheder: python-docx (MIT) og matplotlib (PSF-baseret licens). Graferne er PNG; plotly kan ikke eksportere billeder uden kaleido/Chrome.
+- Gennemset visuelt (Word → PDF) for Office2 og brugerens Baseline med variation. Tal skrives med dansk decimalkomma og lister med " / ".
+- Observeret: én enkelt kørsel af Baseline gav NAN_RESULTS. `run_simulation` prøver ikke selv igen (det gør kun variationer), og rapporten afviser en sådan kørsel.

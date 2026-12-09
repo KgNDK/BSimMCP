@@ -988,6 +988,22 @@ def variation_pareto(variation_dir: str, objectives: list[dict], metrics: list[d
             **({"more": f"{len(rows) - max_rows} more in the csv"} if len(rows) > max_rows else {})}
 
 
+@mcp.tool()
+def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: str = "standard",
+                variation_dir: str | None = None, title: str | None = None, output_path: str | None = None) -> dict:
+    """Write a Word report (.docx, Danish) of a finished run: model and assumptions (period,
+    weather, zones, constructions, systems and their schedules in plain text), the model check
+    and the assessment against the indoor-climate guideline (needs room_types as for
+    check_model), key results per zone with a monthly heating/cooling chart and a temperature
+    duration curve, and optionally a parameter variation's spread and sensitivity
+    (variation_dir). Saved in the run folder unless output_path is given."""
+    from bsim_mcp import report
+    try:
+        return report.build(run_dir, room_types, klasse, variation_dir, title, output_path)
+    except (report.ReportError, ModelError, ResultsError, OSError) as e:
+        return _error(e)
+
+
 def main() -> None:
     mcp.run()
 
