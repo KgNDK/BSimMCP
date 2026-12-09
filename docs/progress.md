@@ -182,3 +182,9 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 ## Version 0.3.1 (2026-12-09)
 - README skrevet om efter mønster fra velbesøgte projekter: pitch og badges, billede fra en rigtig rapport, funktioner grupperet efter formål, eksempler, mermaid-diagram, sammenklappelige værktøjslister, FAQ og kendte begrænsninger. Billedet ligger i `docs/images/rapport.png`.
 - Rapportens varighedskurve: etiketterne for 26 og 27 °C har hvid baggrund, så linjen ikke krydser teksten.
+
+## v0.4 – plan og fase 1 (annotations, serverbeskrivelse, fejl, protokoltest)
+- Plan i `docs/plan-v0.4.md` (punkt 1–11 fra gennemgangen af MCP-protokollen). Undersøgt i SDK'et mcp 2.3.0 med prototyper: fejl kræver `ToolError`, synkrone værktøjer kører i en tråd, elicitation i protokol 2026-07-28 kræver `Resolve`/`Elicit`, `-> dict` giver intet outputskema, logging er forældet (SEP-2577).
+- `tool(kind, title)` i `server.py` registrerer alle 37 værktøjer med dansk titel og annotations ud fra typen read/write/run/delete. Python-funktionerne returnerer stadig `{"ok": ...}`; kun MCP-laget rejser `ToolError` (isError). `get_simulation_status` er undtaget: en fejlet kørsel er et svar.
+- Serveren melder titel, version (fra pakken), hjemmeside og instruktioner til klienter uden skills.
+- `tests/test_protocol.py`: in-memory-klient i protokol 2026-07-28 og 2025-11-25 samt en rigtig stdio-proces.

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import functools
+import json
+from importlib.metadata import PackageNotFoundError, version as _pkg_version
+
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 from bsim_mcp.adapter import checks, cli, guidelines, variables
 from bsim_mcp.adapter import variation as pv
@@ -12,7 +18,72 @@ from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
                                      summarize)
 
-mcp = MCPServer("bsim")
+try:
+    VERSION = _pkg_version("bsim-mcp")
+except PackageNotFoundError:  # running from a source tree that is not installed
+    VERSION = "0.0.0"
+
+INSTRUCTIONS = """BSim building-performance models (.xml/.disxml/.bsimxml) read, changed and simulated with
+BSimCLI on Windows. Always work from the model's full path.
+- Never change the input model: every change tool writes a new file (model__v2, __v3, ...) and
+  returns its path; continue from that path. Simulations run on a copy in runs/ next to the model.
+- Typical flow: describe_model -> change a copy (set_value, set_schedule, set_construction, ...) ->
+  run_simulation -> summarize_results / results_series -> compare the variants.
+- Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
+  klasselokale); give the guideline source of every limit you quote.
+- u_value cannot be set; change the build-up (search_constructions + set_construction).
+- Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
+  (months OR weeks) match; the first matching schedule wins.
+- Long runs continue in the background: poll get_simulation_status / get_variation_status /
+  find_value_status, or stop them with stop.
+- clean_runs deletes files: show its dry run to the user and get a yes before dry_run=false.
+- Answer briefly, in the user's language, with Danish number format when the user writes Danish."""
+
+mcp = MCPServer("bsim", title="BSim", version=VERSION, instructions=INSTRUCTIONS,
+                website_url="https://github.com/KgNDK/BSimMCP")
+
+# What a tool does to files, as MCP tool annotations. 'write' tools only create new files (a new
+# model version, a run, a table); none of them changes an input model.
+KIND_ANNOTATIONS = {
+    "read": dict(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "write": dict(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "run": dict(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "delete": dict(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
+}
+TOOL_KINDS: dict[str, str] = {}
+
+
+def _raise_on_failure(name: str, out):
+    """MCP reports a failed call with isError; the Python function keeps returning its dict."""
+    if isinstance(out, dict) and out.get("ok") is False:
+        extra = {k: v for k, v in out.items() if k not in ("ok", "error")}
+        msg = str(out.get("error") or f"{name} failed")
+        if extra:
+            msg += "\n" + json.dumps(extra, ensure_ascii=False, default=str)
+        raise ToolError(msg)
+    return out
+
+
+def tool(kind: str, title: str, name: str | None = None, errors: bool = True):
+    """Register a function as an MCP tool with its title and annotations. The function itself is
+    returned unchanged, so Python callers (tests, report.py) still get the {'ok': ...} dict.
+    errors=False: 'ok: false' is an answer, not a failed call (e.g. the status of a failed run)."""
+    def register(fn):
+        tool_name = name or fn.__name__
+        check = _raise_on_failure if errors else (lambda _n, out: out)
+        if getattr(fn, "__code__", None) and fn.__code__.co_flags & 0x80:  # coroutine function
+            @functools.wraps(fn)
+            async def wrapper(*a, **kw):
+                return check(tool_name, await fn(*a, **kw))
+        else:
+            @functools.wraps(fn)
+            def wrapper(*a, **kw):
+                return check(tool_name, fn(*a, **kw))
+        TOOL_KINDS[tool_name] = kind
+        mcp.tool(name=tool_name, title=title,
+                 annotations=ToolAnnotations(title=title, **KIND_ANNOTATIONS[kind]))(wrapper)
+        return fn
+    return register
 
 XPATH_LIMIT = 50
 
@@ -49,7 +120,7 @@ def _zone_summary(z) -> dict:
     return out
 
 
-@mcp.tool()
+@tool("read", "BSim-installation")
 def bsim_info() -> dict:
     """Check the connection to BSim: returns the BSimCLI.exe path (from BSIM_CLI_PATH) and the BSim version."""
     try:
@@ -59,7 +130,7 @@ def bsim_info() -> dict:
     return {"ok": True, **info.as_dict()}
 
 
-@mcp.tool()
+@tool("read", "Beskriv model")
 def describe_model(path: str) -> dict:
     """Compact overview of a BSim model (.xml/.disxml/.bsimxml): simulation period and options,
     weather file, database, thermal zones (floor area, net volume, systems), constructions and
@@ -102,7 +173,7 @@ def describe_model(path: str) -> dict:
     }
 
 
-@mcp.tool()
+@tool("read", "Zoner")
 def list_zones(path: str) -> dict:
     """Thermal zones of a BSim model with their rooms (floor area, net volume) and systems
     (heating, lighting, people, venting, ventilation, shading; active or not)."""
@@ -127,7 +198,7 @@ def list_zones(path: str) -> dict:
     }
 
 
-@mcp.tool()
+@tool("read", "Vis objekt")
 def get_element(path: str, id: str) -> dict:
     """One object of a BSim model with all its fields. `id` is either a reference number
     ('#9' or '9', always unique) or an object name such as 'ThermalZone246' (names are not
@@ -143,7 +214,7 @@ def get_element(path: str, id: str) -> dict:
     return {"ok": True, "count": len(found), "elements": [m.element_dict(e) for e in found[:XPATH_LIMIT]]}
 
 
-@mcp.tool()
+@tool("read", "XPath-opslag")
 def xpath_query(path: str, xpath: str) -> dict:
     """Generic XPath lookup in a BSim model, at most 50 results. The model is flat: every object
     is a direct child of /DIS2 with a unique @rid and fields as child elements, e.g.
@@ -157,7 +228,7 @@ def xpath_query(path: str, xpath: str) -> dict:
     return {"ok": True, **r}
 
 
-@mcp.tool()
+@tool("read", "Resultatvariabler")
 def list_result_variables(path: str | None = None, group: str | None = None) -> dict:
     """Result variables BSim can write, for run_simulation(variables=...).
     Groups: outdoor, zone, construction, windoor. Without group: the names per group; with a group:
@@ -174,7 +245,7 @@ RUN_WAIT_S = 50  # answer within the tool call if the run finishes this fast, el
 DEFAULT_RUNS_SUBDIR = "runs"
 
 
-@mcp.tool()
+@tool("run", "Simulér model")
 def run_simulation(path: str, params: str | None = None, options: int | None = None,
                    variables: list[str] | None = None, runs_dir: str | None = None,
                    timeout_minutes: float = 60) -> dict:
@@ -204,7 +275,7 @@ def run_simulation(path: str, params: str | None = None, options: int | None = N
     return _run_answer(result.as_dict())
 
 
-@mcp.tool()
+@tool("read", "Status for simulering", errors=False)
 def get_simulation_status(run_dir: str) -> dict:
     """Status of a simulation started with run_simulation: RUNNING (with elapsed seconds),
     or the finished result (OK or the BSimCLI error with its reason)."""
@@ -221,7 +292,7 @@ def _run_answer(d: dict) -> dict:
     return out
 
 
-@mcp.tool()
+@tool("read", "Nøgletal")
 def summarize_results(run_dir: str, variable: str | None = None, object: str | None = None,
                       thresholds_c: list[float] | None = None) -> dict:
     """Key figures from a finished simulation (run folder or results file): per zone and variable
@@ -250,7 +321,7 @@ def summarize_results(run_dir: str, variable: str | None = None, object: str | N
 MAX_SERIES_OBJECTS = 8
 
 
-@mcp.tool()
+@tool("read", "Serier til grafer")
 def results_series(run_dir: str, variable: str, objects: list[str] | None = None, aggregate: str = "month",
                    month: int | None = None, start: str | None = None, end: str | None = None,
                    thresholds_c: list[float] | None = None) -> dict:
@@ -273,7 +344,7 @@ def results_series(run_dir: str, variable: str, objects: list[str] | None = None
     return {"ok": True, **s}
 
 
-@mcp.tool()
+@tool("write", "Eksportér resultater (CSV)")
 def export_results(run_dir: str, variables: list[str] | None = None, objects: list[str] | None = None,
                    name: str | None = None) -> dict:
     """Write the hourly results as a clean CSV (UTF-8, decimal point, ISO time, one column per
@@ -301,7 +372,7 @@ def _room_types(m: Model, room_types: dict[str, str] | None) -> tuple[list, list
     return pairs, missing
 
 
-@mcp.tool()
+@tool("read", "Tjek model mod branchevejledning")
 def check_model(path: str, room_types: dict[str, str], klasse: str = "standard") -> dict:
     """Check a model's settings against the Danish indoor-climate industry guidelines
     (Branchevejledning for indeklima: nybyggeri/renovering, and skoler) to catch obvious errors:
@@ -330,7 +401,7 @@ def check_model(path: str, room_types: dict[str, str], klasse: str = "standard")
     return out
 
 
-@mcp.tool()
+@tool("read", "Vurdér resultater mod branchevejledning")
 def check_results(run_dir: str, room_types: dict[str, str], klasse: str = "standard",
                   sommerferie_uger: list[int] | None = None) -> dict:
     """Assess a finished run against the guidelines' thermal and CO₂ criteria: hours above the
@@ -366,7 +437,7 @@ def check_results(run_dir: str, room_types: dict[str, str], klasse: str = "stand
 MAX_CHANGES_SHOWN = 20
 
 
-@mcp.tool()
+@tool("write", "Ændr værdier (kopi)")
 def set_value(path: str, xpath: str | None = None, value: str | None = None,
               changes: list[dict] | None = None, output_path: str | None = None) -> dict:
     """Change field values in a COPY of a model. The input model is never changed: the result is
@@ -458,7 +529,7 @@ def _save_structural(source: Path, m: Model, output_path: str | None, added: set
     return saved, issues, d
 
 
-@mcp.tool()
+@tool("write", "Kopiér objekt (kopi)")
 def copy_object(path: str, id: str, changes: dict[str, str] | None = None, attach_to: list[dict] | None = None,
                 deep: list[str] | None = None, output_path: str | None = None) -> dict:
     """Copy one object (e.g. a SYSTEM, SCHEDULE, TIME_DEFINITION, DAY_PROFILE, a control or a
@@ -494,7 +565,7 @@ def copy_object(path: str, id: str, changes: dict[str, str] | None = None, attac
             "next": "set_value on the copy's fields (reference " + el.get("rid") + "), then run_simulation"}
 
 
-@mcp.tool()
+@tool("write", "Fjern objekt (kopi)")
 def remove_object(path: str, id: str, cascade: bool = True, output_path: str | None = None) -> dict:
     """Remove one object (e.g. a SYSTEM from a zone, or a SCHEDULE from a system) in a COPY of
     the model (new file as set_value). It is taken out of every reference list that holds it.
@@ -519,7 +590,7 @@ def remove_object(path: str, id: str, cascade: bool = True, output_path: str | N
                                     if lab.split()[0] not in removed})[:20]}
 
 
-@mcp.tool()
+@tool("read", "Validér model")
 def validate_model(path: str) -> dict:
     """Check that a model is consistent: every reference points at an existing object, and all
     objects of one type have the same fields (as BSim writes them). No XSD exists for BSim's XML,
@@ -533,7 +604,7 @@ def validate_model(path: str) -> dict:
             **({"more_issues": len(issues) - 20} if len(issues) > 20 else {})}
 
 
-@mcp.tool()
+@tool("read", "Sammenlign modeller")
 def diff_models(path_a: str, path_b: str) -> dict:
     """Differences between two models (e.g. a model and its __v2 copy): changed fields with old
     (a) and new (b) value, added and removed objects. Objects are matched by their reference
@@ -547,7 +618,7 @@ def diff_models(path_a: str, path_b: str) -> dict:
 
 # ---- schedules -------------------------------------------------------------------------------------
 
-@mcp.tool()
+@tool("read", "Skemaer og driftstider")
 def describe_schedules(path: str, system: str | None = None, zone: str | None = None,
                        month: int | None = None) -> dict:
     """When the systems run, in plain terms. Without system: every active system (or those of
@@ -572,7 +643,7 @@ def describe_schedules(path: str, system: str | None = None, zone: str | None = 
         return _error(e)
 
 
-@mcp.tool()
+@tool("write", "Ændr skema (kopi)")
 def set_schedule(path: str, system: str, schedule: int = 1, hours: str | None = None, days: str | None = None,
                  months: str | None = None, weeks: str | None = None, profile: str | None = None,
                  close_weeks: str | None = None, output_path: str | None = None) -> dict:
@@ -624,7 +695,7 @@ def set_schedule(path: str, system: str, schedule: int = 1, hours: str | None = 
 
 # ---- weather and period ------------------------------------------------------------------------------
 
-@mcp.tool()
+@tool("read", "Vejrfiler")
 def list_weather_files(folder: str | None = None) -> dict:
     """BSim weather files (.dry/.try) in the installation's Climate folder (next to BSimCLI.exe)
     and optionally another folder: station name, latitude/longitude, time zone, elevation, format
@@ -640,7 +711,7 @@ def list_weather_files(folder: str | None = None) -> dict:
     return out
 
 
-@mcp.tool()
+@tool("write", "Skift vejrfil (kopi)")
 def set_weather(path: str, weather_file: str, update_location: bool = True, output_path: str | None = None) -> dict:
     """Use another weather file, in a COPY of the model (new file as set_value). weather_file: a
     name from list_weather_files (looked up in the Climate folder or next to the model) or a full
@@ -670,7 +741,7 @@ def set_weather(path: str, weather_file: str, update_location: bool = True, outp
             "weather": {k: head[k] for k in ("station", "format", "days", "first", "last")}}
 
 
-@mcp.tool()
+@tool("write", "Sæt periode (kopi)")
 def set_period(path: str, start: str, end: str, output_path: str | None = None) -> dict:
     """Set the simulation period, in a COPY of the model (new file as set_value). start/end:
     '2011-01-01' or BSim's '2011.1.1' (both days included), within ONE year: BSimCLI's result
@@ -700,7 +771,7 @@ def set_period(path: str, start: str, end: str, output_path: str | None = None) 
 
 # ---- constructions ---------------------------------------------------------------------------------
 
-@mcp.tool()
+@tool("read", "Konstruktioner og lag")
 def list_constructions(path: str, database: str | None = None) -> dict:
     """The build-ups (CONSTRUCTION_ELEMENT) the model's walls, roofs and floors use, with their
     layers (material, thickness, lambda, R) read from BSim's database (.disdb, the model's own
@@ -724,7 +795,7 @@ def list_constructions(path: str, database: str | None = None) -> dict:
     return out
 
 
-@mcp.tool()
+@tool("read", "Søg i konstruktionsdatabase")
 def search_constructions(path: str, text: str | None = None, database: str | None = None,
                          include_windows: bool = False) -> dict:
     """Search the build-ups in BSim's database (the model's own .disdb unless database is given)
@@ -742,7 +813,7 @@ def search_constructions(path: str, text: str | None = None, database: str | Non
             **({"note": f"showing 60 of {len(hits)}; narrow the text"} if len(hits) > 60 else {})}
 
 
-@mcp.tool()
+@tool("write", "Skift opbygning (kopi)")
 def set_construction(path: str, build_up: str, constructions: list[str] | None = None,
                      from_element: str | None = None, output_path: str | None = None) -> dict:
     """Give walls, roofs or floors another build-up from the model's database, in a COPY of the
@@ -777,7 +848,7 @@ def set_construction(path: str, build_up: str, constructions: list[str] | None =
 
 # ---- parameter variation -------------------------------------------------------------------------
 
-@mcp.tool()
+@tool("write", "Opret parametervariation")
 def create_variation(path: str, parameters: list[dict], samples: int = 20, sampling: str = "sobol",
                      seed: int = 0, start_row: int = 1, include_baseline: bool = True,
                      output_dir: str | None = None) -> dict:
@@ -820,7 +891,7 @@ def create_variation(path: str, parameters: list[dict], samples: int = 20, sampl
             "next": "run_variation(dir, models='0-3') to test a few first, then run_variation(dir) for the rest"}
 
 
-@mcp.tool()
+@tool("run", "Kør parametervariation")
 def run_variation(variation_dir: str, models: str | None = None, workers: int = 4,
                   variables: list[str] | None = None, params: str | None = None, keep_raw: bool = False,
                   timeout_minutes: float = 60, rerun: bool = False) -> dict:
@@ -838,7 +909,7 @@ def run_variation(variation_dir: str, models: str | None = None, workers: int = 
             "next": "get_variation_status(dir) until running is false, then variation_results(dir)"}
 
 
-@mcp.tool()
+@tool("read", "Status for variation")
 def get_variation_status(variation_dir: str) -> dict:
     """Progress of a variation: counts per status (OK, RUNNING, QUEUED, NOT_RUN, failures,
     INTERRUPTED if the server stopped mid-run: run_variation again continues), estimated minutes
@@ -849,7 +920,7 @@ def get_variation_status(variation_dir: str) -> dict:
         return _error(e)
 
 
-@mcp.tool()
+@tool("write", "Resultater af variation")
 def variation_results(variation_dir: str, metrics: list[dict] | None = None, time: str | dict = "all",
                       name: str = "resultater") -> dict:
     """Aggregate the variation's results: one row per model with its input values and key figures.
@@ -872,7 +943,7 @@ def variation_results(variation_dir: str, metrics: list[dict] | None = None, tim
     return out
 
 
-@mcp.tool()
+@tool("write", "Parallelkoordinatplot")
 def variation_pcp(variation_dir: str, metrics: list[dict] | None = None, time: str | dict = "all",
                   outputs: list[str] | None = None, color_by: str | None = None, name: str = "pcp",
                   tom_repetitions: int = 300, open_in_browser: bool = False) -> dict:
@@ -911,7 +982,7 @@ def variation_pcp(variation_dir: str, metrics: list[dict] | None = None, time: s
 
 # ---- goal seeking and trade-offs ---------------------------------------------------------------------
 
-@mcp.tool()
+@tool("run", "Målsøgning")
 def find_value(path: str, xpath: str | list[str], low: float, high: float, requirements: list[dict],
                prefer: str = "low", step: float | None = None, time: str | dict = "all", workers: int = 4,
                wait_seconds: float = 300, output_dir: str | None = None) -> dict:
@@ -938,7 +1009,7 @@ def find_value(path: str, xpath: str | list[str], low: float, high: float, requi
         return _error(e)
 
 
-@mcp.tool()
+@tool("read", "Status for målsøgning")
 def find_value_status(search_dir: str, wait_seconds: float = 0) -> dict:
     """Progress or result of a find_value search: state (running/done/error), every tested
     value with its results, and the result (value, model, results) when done."""
@@ -950,7 +1021,7 @@ def find_value_status(search_dir: str, wait_seconds: float = 0) -> dict:
         return _error(e)
 
 
-@mcp.tool()
+@tool("write", "Pareto-front")
 def variation_pareto(variation_dir: str, objectives: list[dict], metrics: list[dict] | None = None,
                      time: str | dict = "all", max_rows: int = 20) -> dict:
     """Trade-offs in a run variation: the models that no other model beats on every objective
@@ -988,7 +1059,7 @@ def variation_pareto(variation_dir: str, objectives: list[dict], metrics: list[d
             **({"more": f"{len(rows) - max_rows} more in the csv"} if len(rows) > max_rows else {})}
 
 
-@mcp.tool()
+@tool("write", "Word-rapport")
 def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: str = "standard",
                 variation_dir: str | None = None, title: str | None = None, output_path: str | None = None) -> dict:
     """Write a Word report (.docx, Danish) of a finished run: model and assumptions (period,
@@ -1006,7 +1077,7 @@ def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: 
 
 # ---- housekeeping ----------------------------------------------------------------------------------
 
-@mcp.tool()
+@tool("read", "Kørsler og pladsforbrug")
 def list_runs(folder: str) -> dict:
     """The plugin's runs, variations and searches under a folder (e.g. the model's folder), largest
     first: kind, status, age in days (newest file), size, the size of BSim's raw binary logs
@@ -1022,7 +1093,7 @@ def list_runs(folder: str) -> dict:
                                                    if len(rows) > 40 else {})}
 
 
-@mcp.tool()
+@tool("delete", "Ryd op i kørsler")
 def clean_runs(folder: str, what: str = "raw", older_than_days: float = 0, dry_run: bool = True) -> dict:
     """Free disk space in the plugin's own run, variation and search folders under folder. what:
     'raw' = BSim's binary logs (.g97/.s97; the plugin's tools read only the _res.txt result file,
