@@ -83,3 +83,10 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - Tests: 101 grønne.
 
 **Dag 1 (fase 1–5) er gennemført.**
+
+### Fase 6 – Skriveværktøjer ✅ (venter på CHECKPOINT 3)
+- `set_value(path, xpath, value | changes=[...], output_path?)`: skriver altid en ny fil `__v2`, `__v3` osv. Typen tjekkes (tal, enum, reference). `u_value` og `id` afvises.
+- Validering: der findes intet XSD (kun EXPRESS i BSim's STEP-kode). I stedet tjekkes referencer, feltlister pr. type og dublerede rid. Den gemte fil læses ind igen og sammenlignes med originalen, og den slettes, hvis andet end de ønskede felter er ændret.
+- `validate_model` og `diff_models` er nye.
+- Rigtig kørsel: v8-kopi med varmesætpunkt 25 → 21 °C og SITE/co2 350 → 400. Varmeforbruget i ThermalZone183 falder fra 1159,9 til 1020,5 kWh, og CO₂ starter på 400. Testfilen ligger i `runs/checkpoint3/`.
+- Tests: 113 grønne med BSimCLI og 104 + 9 skip uden.

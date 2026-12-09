@@ -171,3 +171,25 @@ Referencer opløses i to trin: Læs `#n` i feltet, og slå derefter `/DIS2/*[@ri
 - `param` er variabler i apostroffer, adskilt af `;`, i formen `<variabel>(<objekt-id>)<enhed>`. `°` er Latin-1.
 - En ny liste kræver et nyt `PARAMS`-element med en `rid`, der ikke er brugt, og at dens `rid` tilføjes `PARAM_LIST/has_params`.
 - Det er endnu ikke kortlagt, hvilke variabelnavne simuleringen kan logge. Navne, der ikke logges, springes stille over. Det gælder fx `Tfloor`/`Tinlet` i Office2 og `ExtTmp(Outdoor)` i Testroom.
+
+## Skrivning (fase 6)
+
+- `set_value` ændrer kun teksten i feltelementer (direkte børn af et objekt) og gemmer altid i en
+  **ny fil**: `<model>__v2.<ext>` ved siden af modellen (`__v3`, … hvis navnet er taget), eller i
+  `output_path`. Inputfilen åbnes kun til læsning.
+- Typen bevares:
+  - Tal forbliver tal, med decimalpunktum. Komma afvises med et hint.
+  - En enum forbliver en enum og skal være en værdi, der allerede bruges for feltet i modellen.
+  - En reference skal være `#n` eller `$` og pege på et eksisterende objekt.
+- Afvises: `u_value` (beregnes af BSim) og `<id>`.
+- **Der findes intet XSD** for BSim's XML. BSim's skema findes kun som EXPRESS i STEP-koden.
+  Validering efter hver ændring:
+  1. Den gemte fil læses ind igen.
+  2. `validate()` tjekker hængende referencer, objekter af samme type med forskellig feltliste og
+     dublerede rid.
+  3. `diff` mod inputfilen skal vise præcis de ønskede felter og intet andet. Ellers slettes den
+     nye fil, og der meldes fejl.
+- Filen skrives byte for byte som BSim: samme kodning (ISO-8859-1), CRLF og layout. Kun de ændrede
+  linjer er forskellige.
+- `diff_models(a, b)` matcher objekter på rid og viser ændrede felter og tilføjede eller fjernede
+  objekter. Geometri tælles kun.

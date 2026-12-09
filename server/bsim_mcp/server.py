@@ -7,7 +7,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 
 from bsim_mcp.adapter import checks, cli, guidelines, variables
-from bsim_mcp.adapter.model import Model, ModelError, decode_options
+from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
                                      summarize)
 
@@ -356,6 +356,91 @@ def check_results(run_dir: str, room_types: dict[str, str], klasse: str = "stand
     if missing:
         out["ikke_tjekket"] = missing
     return out
+
+
+MAX_CHANGES_SHOWN = 20
+
+
+@mcp.tool()
+def set_value(path: str, xpath: str | None = None, value: str | None = None,
+              changes: list[dict] | None = None, output_path: str | None = None) -> dict:
+    """Change field values in a COPY of a model. The input model is never changed: the result is
+    written to a new file, by default '<model>__v2.<ext>' next to it (__v3, ... if taken), or to
+    output_path (a new file, or a folder to put the next version in).
+    Give one change with xpath + value, or several with changes=[{"xpath": ..., "value": ...}].
+    xpath must select field elements, e.g. /DIS2/HEATING_CTRL[id='HeatingCtrl578']/set_point
+    or /DIS2/SITE/co2; it may select several (all are set). Numbers use a decimal point.
+    Refused: u_value (computed by BSim from the construction build-up), <id>, references to
+    objects that do not exist, a non-number in a number field, an unknown enum value.
+    Afterwards the new file is read back, validated (references, field lists) and compared with
+    the input so that only the intended fields differ."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        todo = list(changes or [])
+        if xpath is not None:
+            todo.insert(0, {"xpath": xpath, "value": value})
+        if not todo:
+            raise ModelError("Nothing to change: give xpath and value, or changes")
+        done = []
+        for c in todo:
+            if "xpath" not in c or c.get("value") is None:
+                raise ModelError(f"Each change needs 'xpath' and 'value': {c}")
+            done += m.set_value(c["xpath"], str(c["value"]))
+        if output_path:
+            out = Path(output_path).expanduser()
+            target = next_version_path(source, out) if out.is_dir() else out
+        else:
+            target = next_version_path(source)
+        saved = m.save_as(target)
+        check = Model.load(saved)
+        issues = check.validate()
+        d = diff(Model.load(source), check, limit=len(done) + 10)
+        expected = {(c["rid"], c["field"]) for c in done if c["old"] != c["new"]}
+        actual = {(x["object"].split()[0], x["field"]) for x in d["changed"] if "field" in x}
+        if actual != expected or d["summary"]["added_objects"] or d["summary"]["removed_objects"] or d["summary"]["changed_geometry_fields"]:
+            saved.unlink()
+            raise ModelError(f"Verification failed: the saved file differs from the input in other places than "
+                             f"the requested fields ({d['summary']}); nothing was kept")
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    out = {"ok": not issues, "output": str(saved), "input_unchanged": str(source), "changed_fields": len(done),
+           "changes": [{"object": f"{c['rid']} {c['object']}", "field": c["field"], "old": c["old"], "new": c["new"]}
+                       for c in done[:MAX_CHANGES_SHOWN]]}
+    if len(done) > MAX_CHANGES_SHOWN:
+        out["more"] = f"{len(done) - MAX_CHANGES_SHOWN} more changes not shown"
+    unchanged = [c for c in done if c["old"] == c["new"]]
+    if unchanged:
+        out["note"] = f"{len(unchanged)} field(s) already had that value"
+    if issues:
+        out["validation"] = issues[:10]
+    out["next"] = "check_model or run_simulation on the new file; diff_models(input, output) to compare"
+    return out
+
+
+@mcp.tool()
+def validate_model(path: str) -> dict:
+    """Check that a model is consistent: every reference points at an existing object, and all
+    objects of one type have the same fields (as BSim writes them). No XSD exists for BSim's XML,
+    so this is the structural check used after every change."""
+    try:
+        m = _load(path)
+    except ModelError as e:
+        return _error(e)
+    issues = m.validate()
+    return {"ok": not issues, "objects": len(m.objects()), "issues": issues[:20],
+            **({"more_issues": len(issues) - 20} if len(issues) > 20 else {})}
+
+
+@mcp.tool()
+def diff_models(path_a: str, path_b: str) -> dict:
+    """Differences between two models (e.g. a model and its __v2 copy): changed fields with old
+    (a) and new (b) value, added and removed objects. Objects are matched by their reference
+    (#n). Geometry changes are only counted. At most 50 items per list."""
+    try:
+        return {"ok": True, **diff(_load(path_a), _load(path_b))}
+    except ModelError as e:
+        return _error(e)
 
 
 def main() -> None:

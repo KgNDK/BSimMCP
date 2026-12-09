@@ -17,6 +17,19 @@ from lxml import etree
 
 REF_LIST = re.compile(r"^#\d+(\s+#\d+)*$")
 NULL = "$"
+ENUM = re.compile(r"^\.[A-Z0-9_]+\.$")
+NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
+
+
+def value_kind(text: str) -> str:
+    s = (text or "").strip()
+    if s == NULL or REF_LIST.match(s):
+        return "ref"
+    if ENUM.match(s):
+        return "enum"
+    if NUMBER.match(s):
+        return "number"
+    return "text" if s else "empty"
 
 # Fields BSim computes itself; writing them changes nothing (or is overwritten on import).
 READ_ONLY_FIELDS = {
@@ -526,13 +539,50 @@ class Model:
         changes = []
         for h in targets:
             old = h.text or ""
+            where = f"{h.getparent().tag}/{h.tag}"
             if REF_LIST.match(old.strip()) and not (REF_LIST.match(new.strip()) or new.strip() == NULL):
-                raise ModelError(f"{h.getparent().tag}/{h.tag} is a reference field; the new value must be '#n' references or '$'")
+                raise ModelError(f"{where} is a reference field; the new value must be '#n' references or '$'")
+            self._check_kind(where, h.tag, h.getparent().tag, old, new)
             changes.append({"rid": h.getparent().get("rid"), "object": h.getparent().tag,
                             "field": h.tag, "old": old, "new": new})
         for h in targets:
             h.text = new
         return changes
+
+    def _check_kind(self, where: str, tag: str, otype: str, old: str, new: str) -> None:
+        """A number stays a number, an enum stays one of the enum values seen for that field."""
+        ko, kn = value_kind(old), value_kind(new)
+        if ko == "number" and kn != "number":
+            hint = " (use a decimal point, not a comma)" if re.fullmatch(r"[-+]?\d+,\d+", new.strip()) else ""
+            raise ModelError(f"{where} is a number; '{new}' is not{hint}")
+        if ko == "enum":
+            seen = {(f.text or "").strip() for o in self.objects(otype) for f in o if f.tag == tag}
+            if kn != "enum":
+                raise ModelError(f"{where} is an enumeration like {sorted(seen)}; '{new}' is not")
+            if new.strip() not in seen and otype != "SYSTEM":
+                raise ModelError(f"{where}: '{new}' is not used anywhere in the model for this field "
+                                 f"(seen: {sorted(seen)}); check the value in BSim first")
+
+    def validate(self) -> list[dict]:
+        """Problems that would stop BSim reading the model: dangling references, and objects of
+        one type whose field list differs from the others of that type (a broken edit)."""
+        issues = [{"problem": "dangling reference", **d} for d in self.dangling_references()]
+        layouts: dict[str, dict[tuple, list[str]]] = {}
+        for o in self.objects():
+            sig = tuple(f.tag for f in o if isinstance(f.tag, str))
+            layouts.setdefault(o.tag, {}).setdefault(sig, []).append(o.get("rid"))
+        for otype, sigs in layouts.items():
+            if len(sigs) > 1:
+                common = max(sigs, key=lambda s: len(sigs[s]))
+                for sig, rids in sigs.items():
+                    if sig != common:
+                        issues.append({"problem": "field list differs from other objects of this type",
+                                       "type": otype, "objects": rids[:5],
+                                       "missing": [f for f in common if f not in sig],
+                                       "extra": [f for f in sig if f not in common]})
+        dup = [r for r in self._by_rid if sum(1 for o in self.objects() if o.get("rid") == r) > 1] if len(self._by_rid) != len(self.objects()) else []
+        issues += [{"problem": "duplicate rid", "ref": r} for r in dup]
+        return issues
 
     def to_bytes(self) -> bytes:
         if self._expand_empty:
@@ -562,6 +612,40 @@ class Model:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(self.to_bytes())
         return target
+
+
+def diff(a: "Model", b: "Model", limit: int = 50) -> dict:
+    """Differences between two models, matching objects by rid: added/removed objects and
+    changed fields. Geometry objects are only counted (they are many and seldom interesting)."""
+    geometry = {"VERTEX", "EDGE", "FACE", "FACE_SIDE", "CELL", "RELATIVE_POSITION"}
+    ra, rb = set(a._by_rid), set(b._by_rid)
+    lab = lambda m, r: f"{r} {m.by_rid(r).tag} {field_text(m.by_rid(r), 'id')}".rstrip()
+    added = sorted(rb - ra, key=lambda r: int(r[1:]) if r[1:].isdigit() else 0)
+    removed = sorted(ra - rb, key=lambda r: int(r[1:]) if r[1:].isdigit() else 0)
+    changed, geo_changed = [], 0
+    for r in sorted(ra & rb, key=lambda r: int(r[1:]) if r[1:].isdigit() else 0):
+        ea, eb = a.by_rid(r), b.by_rid(r)
+        fa = {f.tag: (f.text or "") for f in ea if isinstance(f.tag, str)}
+        fb = {f.tag: (f.text or "") for f in eb if isinstance(f.tag, str)}
+        if ea.tag != eb.tag:
+            changed.append({"object": r, "change": f"type {ea.tag} -> {eb.tag}"})
+            continue
+        for k in sorted(set(fa) | set(fb), key=lambda k: list(fa).index(k) if k in fa else 999):
+            if fa.get(k) != fb.get(k):
+                if ea.tag in geometry:
+                    geo_changed += 1
+                    continue
+                changed.append({"object": lab(b, r), "field": k, "a": fa.get(k), "b": fb.get(k)})
+    out = {"a": str(a.path), "b": str(b.path),
+           "summary": {"changed_fields": len(changed), "added_objects": len(added),
+                       "removed_objects": len(removed), "changed_geometry_fields": geo_changed},
+           "changed": changed[:limit],
+           "added": [lab(b, r) for r in added if b.by_rid(r).tag not in geometry][:limit],
+           "removed": [lab(a, r) for r in removed if a.by_rid(r).tag not in geometry][:limit]}
+    if len(changed) > limit:
+        out["truncated"] = f"showing {limit} of {len(changed)} changed fields"
+    out["identical"] = not (changed or added or removed or geo_changed)
+    return out
 
 
 def next_version_path(source: Path, workdir: Path | None = None) -> Path:
