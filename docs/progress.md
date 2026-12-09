@@ -39,3 +39,9 @@
 - `adapter/results.py`: læser `--results`-filen (cp1252, decimalkomma). Resuméet giver pr. objekt min/maks/middel, timer over grænser for °C og kWh-summer for kW.
 - Tests: 39 grønne med BSimCLI og 36 + 3 skip uden. Den rigtige kørsel bekræfter, at inputmappen er uændret.
 - Rettet: Testroom har 39 kolonner i resultatfilen (ikke 37 som skrevet i fase 1).
+
+### Fase 4 – Læse-værktøjer ✅ (venter på CHECKPOINT 2)
+- `describe_model`, `list_zones`, `get_element` (rid eller navn, giver alle ved flertydige navne), `xpath_query` (maks. 50 resultater, med objektet hvert resultat kommer fra).
+- `describe_model` på Office2 fylder ca. 2 kB JSON: periode, options i klartekst, vejrfil, database, zoner (areal, nettovolumen, systemer), konstruktioner pr. type (antal, areal, U) og resultatlister.
+- `.gitattributes`: model-, database- og datafiler må ikke få ændret linjeskift af git.
+- Tests: 50 grønne med BSimCLI og 47 + 3 skip uden. Alle 5 værktøjer er synlige over MCP (stdio).

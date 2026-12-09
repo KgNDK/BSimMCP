@@ -1,0 +1,6 @@
+# Model, database and result files are compared byte for byte: never convert line endings.
+*.disxml -text
+*.bsimxml -text
+*.disdb binary
+*.dry binary
+tests/data/** -text

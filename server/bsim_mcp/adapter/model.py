@@ -34,6 +34,35 @@ SYSTEM_TYPES = {
 }
 
 
+OPTION_BITS = [
+    (1, "Optimized Simulation"),
+    (2, "XSun Distribution"),
+    (4, "Moisture Transport"),
+    (8, "Longwave Rad. to Sky"),
+    (16, "Longwave Radiation"),
+    (32, "Latent Heat"),
+    (512, "Glazing Temp"),
+    (1024, "NatVent"),
+    (2048, "Thermal Bridge"),
+    (4096, "Auto FaceSide"),
+    (8192, "Multizone Model"),
+    (16384, "Reg. System Time Step"),
+]
+SOLAR_MODELS = {0: "Petersen", 1: "Muneer", 2: "Lund", 3: "Perez"}
+
+
+def decode_options(mask: int | None) -> dict:
+    """DIS_PROJECT/options -> enabled calculation options (docs/xml-structure.md)."""
+    if mask is None:
+        return {}
+    solar = (mask >> 6) & 7
+    return {
+        "mask": mask,
+        "enabled": [name for bit, name in OPTION_BITS if mask & bit],
+        "solar_model": SOLAR_MODELS.get(solar, f"model {solar}"),
+    }
+
+
 class ModelError(Exception):
     """A model could not be read, queried or changed as asked."""
 
@@ -111,6 +140,56 @@ class Model:
         except etree.XPathError as e:
             raise ModelError(f"Invalid XPath '{expr}': {e}") from e
 
+    def label(self, el) -> str:
+        """Short human-readable reference: '#9 THERMAL_ZONE ThermalZone246'."""
+        ident = field_text(el, "id")
+        return f"{el.get('rid')} {el.tag}" + (f" {ident}" if ident else "")
+
+    def element_dict(self, el) -> dict:
+        """An object with its fields; references are shown with the type and id they point at."""
+        fields: dict[str, object] = {}
+        for f in el:
+            if not isinstance(f.tag, str):
+                continue
+            v = (f.text or "").strip()
+            if REF_LIST.match(v):
+                shown = [self.label(self._by_rid[r]) if r in self._by_rid else f"{r} (missing)" for r in v.split()]
+                v = shown if len(shown) > 1 else shown[0]
+            if f.tag in fields:  # duplicate field (u_value): keep one, values are identical
+                continue
+            fields[f.tag] = v
+        return {"rid": el.get("rid"), "type": el.tag, "id": field_text(el, "id"), "fields": fields}
+
+    def query(self, expr: str, limit: int = 50) -> dict:
+        """Run an XPath and return JSON-friendly results, at most `limit` of them."""
+        r = self.xpath(expr)
+        if not isinstance(r, list):
+            return {"count": 1, "truncated": False, "results": [r]}
+        out = []
+        for item in r[:limit]:
+            if isinstance(item, etree._Element):
+                if not isinstance(item.tag, str):
+                    out.append(str(item))
+                elif item.getparent() is self.root:
+                    out.append(self.element_dict(item))
+                elif item.getparent() is not None and item.getparent().getparent() is self.root:
+                    obj = item.getparent()
+                    out.append({"object": self.label(obj), "field": item.tag, "value": (item.text or "").strip()})
+                else:
+                    out.append({"element": item.tag, "text": (item.text or "").strip()})
+            else:
+                # text()/attribute results are lxml "smart strings" that know their element
+                text = str(item)
+                parent = item.getparent() if hasattr(item, "getparent") else None
+                obj = None
+                if parent is not None:
+                    obj = parent if parent.getparent() is self.root else parent.getparent()
+                if obj is not None and obj.getparent() is self.root and isinstance(obj.tag, str):
+                    out.append({"object": self.label(obj), "value": text})
+                else:
+                    out.append(text)
+        return {"count": len(r), "truncated": len(r) > limit, "results": out}
+
     # ---- domain views -----------------------------------------------------
 
     def project(self) -> dict:
@@ -125,6 +204,21 @@ class Model:
             "start": field_text(p, "start_time"),
             "end": field_text(p, "end_time"),
         }
+
+    def find(self, key: str) -> list[etree._Element]:
+        """Look an object up by rid ('#9' or '9') or, failing that, by its <id> name (may be several)."""
+        key = key.strip()
+        if re.fullmatch(r"#?\d+", key):
+            el = self.by_rid(key)
+            if el is not None:
+                return [el]
+        return self.by_id(key)
+
+    def object_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for e in self.objects():
+            counts[e.tag] = counts.get(e.tag, 0) + 1
+        return dict(sorted(counts.items(), key=lambda kv: -kv[1]))
 
     def weather_file(self) -> str:
         site = next(iter(self.objects("SITE")), None)
