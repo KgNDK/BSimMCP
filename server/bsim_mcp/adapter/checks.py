@@ -403,6 +403,16 @@ def check_setup(model: Model, categories: set[str]) -> list[dict]:
     elif not re.search(r"2013|20[2-9]\d", name):
         out.add("advarsel", "vejrfil", f"Vejrfilen '{name}' ser ud til at være en ældre DRY. Vejledningerne kræver nyeste DRY (DRY2013).",
                 next(iter(G.WEATHER_REF[c] for c in categories)))
+    from bsim_mcp.adapter import weather as W
+    mm = W.mismatch(model, model.path)
+    if mm:
+        loc, w = mm["location"], mm["weather"]
+        out.add("advarsel", "placering",
+                f"Modellens placering ({loc['station']}, {loc['latitude']:g}° N, {loc['longitude']:g}° Ø) passer ikke "
+                f"med vejrfilen {mm['file']} ({w['station']}, {w['latitude']:g}° N, {w['longitude']:g}° Ø). BSim regner "
+                "solens gang ud fra placeringen. BSim's GUI opdaterer den, når en vejrfil vælges; vælg vejrfilen igen "
+                "eller brug set_weather.", "BSim-kildekode: TSBI5/SIMBUILD.CPP:507-520 og DISMDL/SITEDLG.CPP:893-899",
+                "LOCATION = vejrfilens station")
     co2 = model.outdoor_co2()
     if abs(co2 - G.CO2_OUTDOOR_PPM) > 0.5:
         out.add("advarsel", "CO₂ ude", f"Udeniveauet for CO₂ er {co2:g} ppm (værdien fra BSim 7.16-modeller). Vejledningernes "

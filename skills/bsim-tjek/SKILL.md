@@ -71,6 +71,8 @@ En overskridelse er en **fejl i forhold til vejledningen**, ikke nødvendigvis e
   i disse felter.
 - **Brugstid** = timer med personer i zonen (fra personsystemets skema). Uden personer kan
   brugstiden ikke vurderes, og alle timer tælles.
+- **Placering:** Fundet "placering" betyder, at modellens LOCATION ikke passer med vejrfilen, så
+  solen regnes for et andet sted. Ret det med `set_weather(path, <samme vejrfil>)`.
 - **Skemaer:** `describe_schedules(path)` viser, hvornår hvert system kører. Brug det til at forklare
   fund om brugstid og skemaer, og se efter noten "weeks 1-53 make it active all year" (fx
   sommervarme fra en "vinter"-definition).

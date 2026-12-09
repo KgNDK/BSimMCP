@@ -150,3 +150,11 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - `variation_pareto`: ikke-dominerede modeller i en variation, også skrevet som `pareto.csv`.
 - `variation.write_variant` er trukket ud af `create`, så variation og målsøgning verificerer modelkopier ens.
 - Verificeret med BSimCLI på Office2 (0,08 kW på 9 kørsler) og brugerens Baseline (6 personer på 7 kørsler).
+
+## v0.3 fase 4 – vejrfil og periode
+- `list_weather_files`, `set_weather` (opdaterer LOCATION som BSim's GUI) og `set_period` (ét år). Detaljer og kilder i `docs/weather-period.md`.
+- Vejrfilens binære header er læst ud fra `SIT2.h` og verificeret på alle fem installerede filer.
+- **Fund:**
+  - Simuleringen bruger modellens LOCATION, ikke vejrfilens. Testroom_8.26.12.1 har DRY2025 med en gammel placering. `check_model` melder nu "placering".
+  - BSimCLI's resultatfil dækker kun det første kalenderår. En periode over nytår gav kun 2011, og 2012 lå i en separat `#12.g97`. `set_period` afviser derfor perioder over nytår. Kandidat til et BSim-issue.
+- Verificeret med BSimCLI: den nye vejrfil bruges (ExtTmp 9,59 → 8,21), placeringen påvirker solen, og en sommerperiode giver 2208 timer.

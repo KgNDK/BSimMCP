@@ -621,6 +621,83 @@ def set_schedule(path: str, system: str, schedule: int = 1, hours: str | None = 
     return out
 
 
+
+# ---- weather and period ------------------------------------------------------------------------------
+
+@mcp.tool()
+def list_weather_files(folder: str | None = None) -> dict:
+    """BSim weather files (.dry/.try) in the installation's Climate folder (next to BSimCLI.exe)
+    and optionally another folder: station name, latitude/longitude, time zone, elevation, format
+    and the days covered, read from each file's header. A name from this list can be given to
+    set_weather. .epw files must first be imported in the BSim GUI (BSimCLI reads only .dry/.try)."""
+    from bsim_mcp.adapter import weather as W
+    files, problems = W.list_files(folder)
+    out = {"ok": True, "climate_folder": str(W.climate_dir()) if W.climate_dir() else None, "files": files}
+    if problems:
+        out["problems"] = problems[:10]
+    if W.climate_dir() is None:
+        out["note"] = "BSIM_CLI_PATH is not set or has no Climate folder; only 'folder' was searched"
+    return out
+
+
+@mcp.tool()
+def set_weather(path: str, weather_file: str, update_location: bool = True, output_path: str | None = None) -> dict:
+    """Use another weather file, in a COPY of the model (new file as set_value). weather_file: a
+    name from list_weather_files (looked up in the Climate folder or next to the model) or a full
+    path; the full path is stored. update_location=True also copies the station's latitude,
+    longitude, time zone and elevation into the model's LOCATION, as the BSim GUI does when a
+    weather file is chosen; the simulation computes the sun from LOCATION, not from the file."""
+    from bsim_mcp.adapter import weather as W
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        f = W.resolve(weather_file, source)
+        if f is None:
+            raise W.WeatherError(f"Weather file '{weather_file}' not found (as a path, in the Climate folder or "
+                                 "next to the model); see list_weather_files")
+        if f.suffix.lower() not in W.SUFFIXES:
+            raise W.WeatherError(f"{f.name}: BSimCLI reads .dry/.try files; import .epw in the BSim GUI first")
+        head = W.read_header(f)
+        before = {"weather_file": m.weather_file(), "location": W.location_dict(W.location(m)[1])}
+        changed = W.set_weather(m, f, update_location)
+        if not changed:
+            raise ModelError("The model already uses this weather file and location")
+        after = {"weather_file": m.weather_file(), "location": W.location_dict(W.location(m)[1])}
+        saved, _, _ = _save_structural(source, m, output_path, set(), set(), set(changed))
+    except (W.WeatherError, ModelError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), "before": before, "after": after,
+            "weather": {k: head[k] for k in ("station", "format", "days", "first", "last")}}
+
+
+@mcp.tool()
+def set_period(path: str, start: str, end: str, output_path: str | None = None) -> dict:
+    """Set the simulation period, in a COPY of the model (new file as set_value). start/end:
+    '2011-01-01' or BSim's '2011.1.1' (both days included), within ONE year: BSimCLI's result
+    file only covers the first calendar year. Weekdays, and so schedules, follow that year's
+    calendar. The guidelines assess a whole year (1.1-31.12)."""
+    from bsim_mcp.adapter import weather as W
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        p = m.project()
+        before = {"start": p.get("start", ""), "end": p.get("end", "")}
+        changed, info = W.set_period(m, start, end)
+        if not changed:
+            raise ModelError("The model already has this period")
+        saved, _, _ = _save_structural(source, m, output_path, set(), set(), set(changed))
+    except (W.WeatherError, ModelError, OSError) as e:
+        return _error(e)
+    out = {"ok": True, "output": str(saved), "input_unchanged": str(source), "before": before, "after": info}
+    s = W.parse_date(info["start"])
+    if before["start"][:4] != info["start"][:4]:
+        out["note"] = (f"The year changed: weekdays move (1 January {s.year} is a {s.strftime('%A')}), "
+                       "so schedules with days and BSim weeks fall on other dates")
+    if not (info["start"].endswith(".1.1") and info["end"].endswith(".12.31")):
+        out["guideline"] = "not a single whole year: the guidelines assess 1.1-31.12"
+    return out
+
+
 # ---- parameter variation -------------------------------------------------------------------------
 
 @mcp.tool()

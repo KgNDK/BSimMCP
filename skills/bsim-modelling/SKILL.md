@@ -33,6 +33,8 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
 | Hvornår kører systemerne? | `describe_schedules(path)` eller `describe_schedules(path, system)` |
 | Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
+| Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
+| Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
 | Ekstra system eller skema | `copy_object(path, id, changes, attach_to, deep)` |
 | Fjern et system eller skema | `remove_object(path, id)` |
 | Hvad blev ændret? | `diff_models(original, kopi)` |
@@ -99,6 +101,17 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
   - En definition i delvise måneder, der overlapper ugerne, kan ikke udtrykkes. Så skal
     måneder eller uger ændres direkte.
   - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
+
+## Vejrfil og periode
+
+- `set_weather` opdaterer også modellens placering (LOCATION) fra vejrfilen, som BSim's GUI gør.
+  Solen regnes ud fra placeringen. Brug kun `update_location=false`, hvis brugeren bevidst vil
+  beholde en anden placering.
+- `.epw` skal først importeres i BSim's GUI. BSimCLI læser kun `.dry`/`.try`.
+- `set_period` tager kun perioder inden for ét år, fordi BSimCLI's resultatfil kun dækker det
+  første kalenderår. En fyringssæson over nytår skal deles i to kørsler, eller hele året skal
+  simuleres.
+- Skifter året, flytter ugedage og BSim-uger, og dermed skemaerne.
 
 ## Kopiér og fjern objekter
 
