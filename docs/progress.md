@@ -22,3 +22,4 @@
 ### CHECKPOINT 1 – Mikkels svar
 - Zoner er kun THERMAL_ZONE. Gulvareal regnes fra geometrien. Nettovolumen er den indre skal. `u_value` er read-only (den ændres via opbygningen i databasen).
 - Resultater "kommer som .txt-fil". **Åbent:** BSimCLI 8.26.12.1 skriver ingen .txt, kun `--results`-TSV samt `.g97`/`.s97`. GUI'en skriver .txt-filer pr. zone fra balancesiden (`DISVIEW/Ts5Prop.cpp` `CBalancePage::DumpLog`). Mikkel er spurgt, hvilken fil der menes.
+- **Afklaret:** .txt-filen er `--results`-filen. Mikkel leverede BSim's brugervejledning til BSimCLI (`docs/reference/bsimcli-brugervejledning.md`). Resultatlister (`PARAMS`) kan sættes ind i modellen og vælges med `--params`. Begge dokumenter er opdateret.

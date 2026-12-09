@@ -1,6 +1,6 @@
 # BSimCLI – kontrakt
 
-Status: udkast til CHECKPOINT 1 (2026-12-09). Kilde: BSimCLI 8.26.12.1 kørt mod `examples/`, plus BSimCLI-kildekoden i BSim-repoet. Den blev kun læst, ikke ændret: `BSimCLI/ArgsParser.cpp`, `CliContext.h`, `BSimCLI.cpp`, `ModelRunner.cpp` ved commit `ac97268`.
+Status: godkendt ved CHECKPOINT 1 (2026-12-09). BSim's egen brugervejledning ligger i `docs/reference/bsimcli-brugervejledning.md` og bekræfter flag, exit codes og databaseopslag herunder. Kilde: BSimCLI 8.26.12.1 kørt mod `examples/`, plus BSimCLI-kildekoden i BSim-repoet. Den blev kun læst, ikke ændret: `BSimCLI/ArgsParser.cpp`, `CliContext.h`, `BSimCLI.cpp`, `ModelRunner.cpp` ved commit `ac97268`.
 
 Brugt installation: `C:\Program Files (x86)\BUILD\BSim\BSim 8.26.12.1\BSimCLI.exe`
 
@@ -72,6 +72,12 @@ BSim-regressionstestene nævner også `.dbk` som biprodukt. Den opstod ikke her.
 **Konsekvens:** BSimCLI skriver altid filer ved siden af modellen. Derfor skal pluginnet køre på en **kopi af modellen i en kørselsmappe**, aldrig på inputfilen der, hvor den ligger.
 
 ### Resultatfilens format (`--results`)
+
+`--results`-filen **er** resultat-.txt'en (bekræftet af Mikkel). Brugervejledningen bruger fx `resultat.txt`. Navnet bestemmer du selv, og pluginnet kalder den `<model>_res.txt`.
+
+**Resultatliste (`PARAMS`):** Indholdet styres af resultatlisten. En liste kan sættes ind i modellen som et `PARAMS`-element under `PARAM_LIST/has_params` og vælges med `--params <navn>`. Så kan pluginnet selv bestemme, hvilke variabler der skrives, uden at modellen først skal åbnes i BSim. Formatet står i `docs/xml-structure.md`.
+
+**Overtemperaturgrænser:** BSimCLI bruger altid 24, 26, 27 og 20 °C. BSim's GUI kan være sat til andre grænser på maskinen. Antallet af timer over/under grænserne i `.s97` kan derfor afvige fra GUI'en. Pluginnet regner selv timer over grænser ud fra timetemperaturerne i resultatfilen.
 
 - Tab-separeret, én overskriftslinje, derefter én linje pr. time.
 - Encoding **cp1252** (`°` er byte `0xB0`).

@@ -1,6 +1,6 @@
 # BSim-modellens XML-struktur (STEP-XML, `.disxml`/`.bsimxml`)
 
-Status: udkast til CHECKPOINT 1 (2026-12-09). Kilde: analyse af `examples/Office2.disxml` og `examples/Testroom.disxml`. Begge er skrevet af BSim 7.23. Der ligger intet XSD-skema i repoet. Bitbetydningerne i `options` kommer fra `DISMDL/DIS2.h` og filformatmarkøren fra `Step/FileVersion.h` i BSim-repoet, som kun blev læst.
+Status: godkendt ved CHECKPOINT 1 (2026-12-09). Kilde: analyse af `examples/Office2.disxml` og `examples/Testroom.disxml`. Begge er skrevet af BSim 7.23. Der ligger intet XSD-skema i repoet. Bitbetydningerne i `options` kommer fra `DISMDL/DIS2.h` og filformatmarkøren fra `Step/FileVersion.h` i BSim-repoet, som kun blev læst.
 
 ## Overordnet form
 
@@ -114,9 +114,9 @@ Lagopbygningen (materialer, tykkelser) ligger **ikke** i XML'en. Den hentes fra 
 | 8 | Langbølget himmelstråling |
 | 16 | Langbølget stråling |
 | 32 | Latent varme |
-| 64–448 (bit 6–8) | Solmodel (0–7) |
-| 512 | Glax |
-| 1024 | Natvent |
+| 0 / 64 / 128 / 192 | Solmodel: Petersen / Muneer / Lund / Perez (bit 6–8) |
+| 512 | Glazing Temp |
+| 1024 | NatVent (BSim sætter den altid) |
 | 2048 | Kuldebroer |
 | 4096 | Auto FaceSide |
 | 8192 | MZM (kræver BSimNv) |
@@ -146,4 +146,16 @@ Referencer opløses i to trin: Læs `#n` i feltet, og slå derefter `/DIS2/*[@ri
 2. Gulvareal udledes af geometrien.
 3. `CELL/volume`: Der er en ydre skal (negativ) og en indre skal. Den indre er nettovolumen.
 4. `u_value` beregnes ud fra opbygningen i databasen og kan ikke sættes.
-5. Outputvariabler: "Resultaterne kommer som .txt-fil, når en bygning bliver simuleret." Hvilken .txt der menes, er endnu ikke afklaret. Se `docs/progress.md`.
+5. Resultaterne er `--results`-tekstfilen (TSV). Hvilke variabler der skrives, styres af en resultatliste (`PARAMS`). Pluginnet kan selv sætte en ind i en kopi af modellen og vælge den med `--params`.
+
+## Resultatliste (`PARAMS`) – format
+
+```xml
+<PARAM_LIST rid="#213"><id>…</id><has_params>#214</has_params></PARAM_LIST>
+<PARAMS rid="#214"><id>Param350</id><name>Param350</name><param>'Top(ThermalZone183)°C';'qSunIn(ThermalZone183)kW';…</param></PARAMS>
+```
+
+- `has_params` er en liste. Flere resultatlister kan ligge i samme model.
+- `param` er variabler i apostroffer, adskilt af `;`, i formen `<variabel>(<objekt-id>)<enhed>`. `°` er Latin-1.
+- En ny liste kræver et nyt `PARAMS`-element med en `rid`, der ikke er brugt, og at dens `rid` tilføjes `PARAM_LIST/has_params`.
+- Det er endnu ikke kortlagt, hvilke variabelnavne simuleringen kan logge. Navne, der ikke logges, springes stille over. Det gælder fx `Tfloor`/`Tinlet` i Office2 og `ExtTmp(Outdoor)` i Testroom.
