@@ -1,0 +1,295 @@
+{
+ "ASPECT": {
+  "part_of": "single"
+ },
+ "BLIND_CTRL": {
+  "has_ref_point": "single"
+ },
+ "BUILDING": {
+  "composed_of": "list",
+  "has_thermal_zones": "list",
+  "located_on_site": "single"
+ },
+ "BUILDING_ELEMENT": {
+  "composed_of": "list"
+ },
+ "CEILING": {
+  "has_finish": "list",
+  "has_thermal_bridge": "list",
+  "includes_segments": "list",
+  "of_type": "single",
+  "represented_by": "single"
+ },
+ "CELL": {
+  "bounded_by": "list"
+ },
+ "COMPLETION_ELEMENT": {
+  "composed_of": "list"
+ },
+ "COMPONENT": {},
+ "CONSTRUCTION": {
+  "has_finish": "list",
+  "has_thermal_bridge": "list",
+  "includes_segments": "list",
+  "of_type": "single",
+  "represented_by": "single"
+ },
+ "CONSTRUCTION_ELEMENT": {
+  "composed_of": "list"
+ },
+ "CONSTRUCTION_MATERIAL": {
+  "has_pcm": "single"
+ },
+ "CONST_LIST": {
+  "belong_to": "single",
+  "rh": "list"
+ },
+ "CONTROL": {},
+ "COOLING": {},
+ "CP_REF": {
+  "belong_to": "single",
+  "has_pressure_coeff": "single"
+ },
+ "CURVE_POINT": {},
+ "DAYLIGHT_CTRL": {},
+ "DAY_PROFILE": {},
+ "DEFAULTS": {
+  "ext_completion": "single",
+  "ext_construction": "single",
+  "ext_finish": "single",
+  "ext_floor": "single",
+  "ext_wd_finish": "single",
+  "int_completion": "single",
+  "int_construction": "single",
+  "int_finish": "single",
+  "int_floor": "single",
+  "int_wd_finish": "single",
+  "roof": "single"
+ },
+ "DESIGN_PARM": {},
+ "DIS_PROJECT": {
+  "description": "single",
+  "has_design_parm": "single"
+ },
+ "EDGE": {
+  "has_vertex": "list"
+ },
+ "ENCLOSING_ELEMENT": {
+  "has_finish": "list",
+  "includes_segments": "list",
+  "represented_by": "single"
+ },
+ "ENCLOSURE_MDL": {},
+ "ENVIRONMENT_MATERIAL": {},
+ "EQUIPMENT": {},
+ "FACE": {
+  "has_edge": "list",
+  "has_face_side": "list"
+ },
+ "FACE_SIDE": {
+  "faces_cell": "single",
+  "has_face": "single",
+  "has_normal": "single"
+ },
+ "FAN": {},
+ "FAN_COIL_CTRL": {},
+ "FHT_DATA": {},
+ "FINISH": {
+  "facing": "single",
+  "made_of": "single",
+  "represented_by": "single"
+ },
+ "FINISH_MATERIAL": {},
+ "FLOOR": {
+  "has_finish": "list",
+  "has_thermal_bridge": "list",
+  "includes_segments": "list",
+  "of_type": "single",
+  "represented_by": "single"
+ },
+ "FLOOR_HEAT_CTRL": {
+  "destination": "single"
+ },
+ "FLOOR_HT": {
+  "destination": "single"
+ },
+ "FLOOR_HT_CTRL": {
+  "cool_data": "single",
+  "heat_data": "single",
+  "zone_sensor": "single"
+ },
+ "FRAME_MATERIAL": {},
+ "GLARE_CTRL": {
+  "rp_eye": "single",
+  "rp_work": "single"
+ },
+ "GLAZING_MATERIAL": {
+  "a": "list"
+ },
+ "GROUND": {
+  "represented_by_cell": "single"
+ },
+ "HEATING": {},
+ "HEATING_CTRL": {
+  "sensor": "single"
+ },
+ "HEAT_PUMP": {
+  "dhw": "single",
+  "heating": "single"
+ },
+ "HOLE": {
+  "has_finish": "list",
+  "includes_segments": "list",
+  "represented_by": "single"
+ },
+ "HP_CMP": {},
+ "INFILTRATION": {},
+ "INLET_CTRL": {},
+ "LAYER": {
+  "made_of": "single",
+  "part_of": "single"
+ },
+ "LAYERED_MATERIAL": {},
+ "LIGHTING": {},
+ "LIGHT_CTRL": {},
+ "LOCATION": {},
+ "MATERIAL": {},
+ "MATERIAL_AMOUNT": {
+  "made_of": "single",
+  "part_of": "single"
+ },
+ "MIXING": {
+  "air_source": "single"
+ },
+ "MIXING_CTRL": {
+  "has_profile": "single"
+ },
+ "MOISTURE_CTRL": {},
+ "MOISTURE_LOAD": {
+  "water": "single"
+ },
+ "MOISTURE_MATERIAL": {
+  "delta_rh_curve": "list",
+  "delta_x_curve": "list",
+  "desorption_curve": "list",
+  "has_pcm": "single",
+  "sorption_curve": "list"
+ },
+ "MOIST_INIT": {
+  "has_const_list": "list"
+ },
+ "NIGHT_COOL_CTRL": {
+  "sensor": "single",
+  "sensor_const": "single"
+ },
+ "NVVK_CTRL": {},
+ "PARAMS": {
+  "param": "single"
+ },
+ "PARAM_LIST": {
+  "has_params": "list"
+ },
+ "PCM_MATERIAL": {
+  "lambda_curve": "list",
+  "melt_curve": "list",
+  "solid_curve": "list"
+ },
+ "PEOPLE": {},
+ "PEOPLE_LOAD": {
+  "people_type": "single"
+ },
+ "PRESSURE_COEFF": {},
+ "PV_ARRAY": {
+  "has_finish": "list",
+  "includes_segments": "list",
+  "made_of": "single",
+  "represented_by": "single"
+ },
+ "PV_MATERIAL": {},
+ "RAC_CTRL": {},
+ "RECOVERING_UNIT": {},
+ "REF_POINT": {},
+ "RELATIVE_POSITION": {},
+ "ROOM": {
+  "behave_like": "single",
+  "has_inner_shell": "single",
+  "has_refpoint": "list",
+  "has_temp": "single",
+  "represented_by_cell": "single"
+ },
+ "ROOM_TEMP": {},
+ "SCHEDULE": {
+  "has_control": "single",
+  "has_time_definition": "single"
+ },
+ "SENSOR_CTRL": {},
+ "SHADING": {},
+ "SHADING_CTRL": {},
+ "SHUTTER": {},
+ "SITE": {
+  "has_ground": "single",
+  "has_location": "single"
+ },
+ "SITE_MDL": {},
+ "SOLAR_LIGHT_FACTOR": {
+  "belong_to": "single",
+  "has_ref_point": "single"
+ },
+ "SPACE": {
+  "represented_by_cell": "single"
+ },
+ "SPACE_MDL": {},
+ "SYSTEM": {
+  "has_component": "single",
+  "has_schedule": "list"
+ },
+ "SYSTEM_COMPONENTS": {},
+ "TEMP_CTRL": {},
+ "THERMAL_BRIDGE": {},
+ "THERMAL_ZONE": {
+  "composed_of": "list",
+  "has_service": "list"
+ },
+ "TIME_DEFINITION": {},
+ "TOPOLOGY_3D_MDL": {},
+ "VAV2_CTRL": {},
+ "VAV_CTRL": {},
+ "VECTOR3D": {},
+ "VENTILATION": {
+  "air_source": "single",
+  "has_input_fan": "single",
+  "has_output_fan": "single",
+  "has_recovery_unit": "single"
+ },
+ "VENTING": {
+  "has_venting_geometry": "single",
+  "sensor": "single"
+ },
+ "VENTING_CTRL": {},
+ "VENTING_GEOMETRY": {},
+ "VERTEX": {
+  "has_geometry": "single"
+ },
+ "WALL": {
+  "has_finish": "list",
+  "has_thermal_bridge": "list",
+  "includes_segments": "list",
+  "of_type": "single",
+  "represented_by": "single"
+ },
+ "WINDOOR": {
+  "has_finish": "list",
+  "has_service": "list",
+  "has_thermal_bridge": "list",
+  "includes_segments": "list",
+  "left_sidefin": "single",
+  "of_type": "single",
+  "overhang": "single",
+  "represented_by": "single",
+  "right_sidefin": "single"
+ },
+ "WINDOW_REG": {},
+ "ZONE_TEMP_CTRL": {
+  "inlet_zone": "single"
+ }
+}

@@ -423,6 +423,102 @@ def set_value(path: str, xpath: str | None = None, value: str | None = None,
     return out
 
 
+def _one(m: Model, key: str):
+    """Exactly one object by reference ('#9') or by a name that is unique."""
+    found = m.find(key)
+    if not found:
+        raise ModelError(f"No object with reference or name '{key}'")
+    if len(found) > 1:
+        raise ModelError(f"'{key}' names {len(found)} objects ("
+                         + ", ".join(m.label(e) for e in found[:5]) + "); use the reference (#n)")
+    return found[0]
+
+
+def _save_structural(source: Path, m: Model, output_path: str | None, added: set[str], removed: set[str],
+                     fields: set[tuple[str, str]]) -> tuple[Path, list[dict], dict]:
+    """Save to a new file and check that it differs from the input in exactly the expected
+    objects and fields; otherwise delete it."""
+    if output_path:
+        out = Path(output_path).expanduser()
+        target = next_version_path(source, out) if out.is_dir() else out
+    else:
+        target = next_version_path(source)
+    saved = m.save_as(target)
+    check = Model.load(saved)
+    issues = check.validate()
+    a = Model.load(source)
+    d = diff(a, check, limit=100000)
+    got_fields = {(x["object"].split()[0], x["field"]) for x in d["changed"] if "field" in x}
+    got_added = set(check._by_rid) - set(a._by_rid)
+    got_removed = set(a._by_rid) - set(check._by_rid)
+    if (got_added, got_removed, got_fields) != (added, removed, fields) or d["summary"]["changed_geometry_fields"] or issues:
+        saved.unlink()
+        raise ModelError(f"Verification failed: the saved file differs from the input in other ways than "
+                         f"intended ({d['summary']}, issues {issues[:3]}); nothing was kept")
+    return saved, issues, d
+
+
+@mcp.tool()
+def copy_object(path: str, id: str, changes: dict[str, str] | None = None, attach_to: list[dict] | None = None,
+                deep: list[str] | None = None, output_path: str | None = None) -> dict:
+    """Copy one object (e.g. a SYSTEM, SCHEDULE, TIME_DEFINITION, DAY_PROFILE, a control or a
+    component) in a COPY of the model (new file as set_value). The copy gets a new reference
+    number; its references point at the same objects as the original (shallow copy) unless
+    the field is named in deep: those objects are copied too (one level), e.g. deep=["has_component"]
+    to give a copied system its own load/power that can then be changed without touching the
+    original, or deep=["has_time_definition"] for a schedule. id: '#n' or a unique name. changes: field values for the
+    copy, e.g. {"id": "Lighting2"} (renaming the copy is allowed). attach_to: reference lists to
+    add the copy to, e.g. [{"object": "ThermalZone246", "field": "has_service"}] for a system,
+    or [{"object": "#301", "field": "has_schedule"}] for a schedule (BSim uses the first matching
+    schedule, so a new one added last only applies where the others do not).
+    Refused: geometry, zones, rooms, constructions and other model structure.
+    Verified: BSimCLI simulates a copied system as an extra system (docs/xml-structure.md)."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        src = _one(m, id)
+        attach = []
+        for a in attach_to or []:
+            if "object" not in a or "field" not in a:
+                raise ModelError(f"attach_to items need 'object' and 'field': {a}")
+            attach.append((_one(m, a["object"]).get("rid"), a["field"]))
+        before = set(m._by_rid)
+        el = m.copy_object(src.get("rid"), changes, attach, deep)
+        new = set(m._by_rid) - before
+        saved, issues, _ = _save_structural(source, m, output_path, new, set(), set(attach))
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), "copy": m.label(el),
+            "of": m.label(src), **({"also_copied": sorted(m.label(m.by_rid(r)) for r in new - {el.get("rid")})}
+                                  if len(new) > 1 else {}), "attached_to": [f"{m.label(m.by_rid(r))}/{f}" for r, f in attach],
+            "next": "set_value on the copy's fields (reference " + el.get("rid") + "), then run_simulation"}
+
+
+@mcp.tool()
+def remove_object(path: str, id: str, cascade: bool = True, output_path: str | None = None) -> dict:
+    """Remove one object (e.g. a SYSTEM from a zone, or a SCHEDULE from a system) in a COPY of
+    the model (new file as set_value). It is taken out of every reference list that holds it.
+    cascade=True also removes what it referenced that nothing else uses any more (a system's
+    own schedules, controls and component); shared objects are kept. Refused when a single
+    reference points at it (change that first with set_value) and for geometry, zones, rooms,
+    constructions and other model structure. To switch a system off without removing it,
+    set_value its 'active' field to 0 instead."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        el = _one(m, id)
+        before = set(m._by_rid)
+        r = m.remove_object(el.get("rid"), cascade=cascade)
+        removed = before - set(m._by_rid)
+        fields = {(lab.split()[0], f) for lab, f in r["detached"] if lab.split()[0] not in removed}
+        saved, issues, _ = _save_structural(source, m, output_path, set(), removed, fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), "removed": r["removed"][:20],
+            "taken_out_of": sorted({f"{lab}/{f}" for lab, f in r["detached"]
+                                    if lab.split()[0] not in removed})[:20]}
+
+
 @mcp.tool()
 def validate_model(path: str) -> dict:
     """Check that a model is consistent: every reference points at an existing object, and all

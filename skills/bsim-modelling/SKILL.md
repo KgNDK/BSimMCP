@@ -31,6 +31,8 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Søgning | `xpath_query(path, "/DIS2/HEATING_CTRL/set_point")` |
 | Tjek for fejl | `check_model(path, room_types)` (skill `bsim-tjek`) |
 | Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
+| Ekstra system eller skema | `copy_object(path, id, changes, attach_to, deep)` |
+| Fjern et system eller skema | `remove_object(path, id)` |
 | Hvad blev ændret? | `diff_models(original, kopi)` |
 | Simulér | `run_simulation(path)`. Kører den længe, så brug `get_simulation_status(run_dir)` |
 | Nøgletal | `summarize_results(run_dir)` |
@@ -79,8 +81,24 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 - Tal skrives med decimalpunktum (`21.5`). En enum skal være en værdi, der allerede bruges i
   modellen. Referencer skal findes.
 - Flere ændringer i én fil: `changes=[{"xpath": ..., "value": ...}, ...]`.
-- Afvises: `u_value`, `id` og nye objekter (pluginnet kan kun ændre eksisterende felter). Nye
-  systemer og konstruktioner laves i BSim.
+- Afvises: `u_value` og `id`. Nye zoner, rum, geometri og konstruktioner laves i BSim.
+
+## Kopiér og fjern objekter
+
+- `copy_object` kopierer et system, skema, en tidsdefinition, profil, kontrol eller komponent.
+  - Kopien deler som udgangspunkt komponent og skemaer med originalen. Skal kopien have sin
+    egen effekt eller tid, så brug `deep`, fx `deep=["has_component", "has_schedule"]`.
+    Ret derefter kopiens felter med `set_value` (brug det nye `#n`).
+  - Et nyt system sættes på en zone med
+    `attach_to=[{"object": "ThermalZone246", "field": "has_service"}]`.
+  - Et ekstra skema sættes på et system med `{"object": "#301", "field": "has_schedule"}`.
+    BSim bruger det **første** skema, der matcher timen. Et skema, der lægges sidst, gælder
+    derfor kun i de timer, hvor de andre ikke matcher.
+- `remove_object` fjerner fx et system fra en zone. Systemets egne skemaer, kontroller og
+  komponent forsvinder med, mens delte objekter bevares.
+  - Vil brugeren kun slå systemet fra midlertidigt, så sæt hellere `active` til 0 med
+    `set_value`.
+- Navne er ikke altid unikke (fx to `SolarShading`). Brug så referencen `#n`.
 
 ## Resultater
 

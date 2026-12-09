@@ -9,6 +9,8 @@ See docs/xml-structure.md. Key facts this module relies on:
 
 from __future__ import annotations
 
+import copy
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +59,18 @@ SYSTEM_TYPES = {
 }
 
 # Fields shown as text even when they look like numbers.
+GEOMETRY = {"VERTEX", "EDGE", "FACE", "FACE_SIDE", "CELL", "RELATIVE_POSITION"}
+
+# Per object type, which fields are references and whether each is a list or a single reference.
+# Extracted from BSim's own class declarations (DISMDL/*.h: 'STEPaggr *' = list, 'Class *' or
+# 'STEPselect' = single), see docs/xml-structure.md "Referencefelter".
+REF_FIELDS: dict[str, dict[str, str]] = json.loads(
+    (Path(__file__).with_name("ref_fields.json")).read_text(encoding="utf-8"))
+
+# Objects that hold the model together; copying or removing them is refused.
+STRUCTURAL = GEOMETRY | {"DIS2", "DIS_PROJECT", "BUILDING", "SITE", "THERMAL_ZONE", "ROOM", "PARAM_LIST",
+                         "CONSTRUCTION", "WINDOOR"}
+
 TEXT_FIELDS = {"id", "name", "sfb", "description", "hour", "day", "week", "month"}
 _NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$")
 
@@ -479,6 +493,129 @@ class Model:
         has.text = " ".join([*(has.text or "").split(), rid])
         return {"rid": rid, "name": name, "variables": list(variables)}
 
+    # ---- copying and removing objects ---------------------------------------
+
+    def referrers(self, rid: str) -> list[tuple[etree._Element, str]]:
+        """(object, field) for every field that references rid."""
+        out = []
+        for e in self.objects():
+            for f in e:
+                if isinstance(f.tag, str) and REF_LIST.match((f.text or "").strip()) and rid in f.text.split():
+                    out.append((e, f.tag))
+        return out
+
+    def _ref_kind(self, tag: str, field: str) -> str | None:
+        return REF_FIELDS.get(tag, {}).get(field)
+
+    def copy_object(self, rid: str, changes: dict[str, str] | None = None,
+                    attach: list[tuple[str, str]] | None = None,
+                    deep: list[str] | None = None) -> etree._Element:
+        """A copy of one object with a new rid, appended last. References in the copy point at the
+        same objects as the original (a shallow copy). changes: new field values for the copy
+        (the copy's <id> may be renamed). attach: (rid, field) list-reference fields to append
+        the copy to, e.g. ('#9', 'has_service'). deep: reference fields whose objects are copied
+        too (one level, the copy points at the new copies), e.g. ['has_component']."""
+        src = self.by_rid(rid)
+        if src is None:
+            raise ModelError(f"No object {rid}")
+        if src.tag in STRUCTURAL:
+            raise ModelError(f"{src.tag} objects cannot be copied (geometry or model structure)")
+        el = copy.deepcopy(src)
+        new_rid = f"#{self._next_rid()}"
+        el.set("rid", new_rid)
+        el.tail = None
+        for name, value in (changes or {}).items():
+            f = el.find(name)
+            if f is None:
+                raise ModelError(f"{src.tag} has no field '{name}'")
+            value = str(value)
+            if name != "id":
+                old = f.text or ""
+                if REF_LIST.match(old.strip()) or self._ref_kind(src.tag, name):
+                    self._check_refs(src.tag, name, value)
+                else:
+                    self._check_kind(f"{src.tag}/{name}", name, src.tag, old, value)
+            f.text = value
+        self._append_object(el)
+        for name in deep or []:
+            f = el.find(name)
+            if f is None or not self._ref_kind(src.tag, name):
+                raise ModelError(f"{src.tag}/{name} is not a reference field")
+            new = []
+            for r in (f.text or "").split():
+                child = self.by_rid(r)
+                if child is not None and child.tag in STRUCTURAL:
+                    raise ModelError(f"{child.tag} objects cannot be copied (geometry or model structure)")
+                new.append(self.copy_object(r).get("rid") if child is not None else r)
+            f.text = " ".join(new) if new else f.text
+        for owner_rid, field in attach or []:
+            owner = self.by_rid(owner_rid)
+            if owner is None:
+                raise ModelError(f"No object {owner_rid} to attach to")
+            if self._ref_kind(owner.tag, field) != "list":
+                raise ModelError(f"{owner.tag}/{field} is not a reference list; use set_value for a single reference")
+            f = owner.find(field)
+            f.text = " ".join([*(f.text or "").split(), new_rid])
+        return el
+
+    def _check_refs(self, tag: str, field: str, value: str) -> None:
+        v = value.strip()
+        if v in ("", NULL):
+            return
+        if not REF_LIST.match(v):
+            raise ModelError(f"{tag}/{field} is a reference field; give '#n' references or '$'")
+        if self._ref_kind(tag, field) == "single" and len(v.split()) > 1:
+            raise ModelError(f"{tag}/{field} takes one reference, not a list")
+        missing = [r for r in v.split() if r not in self._by_rid]
+        if missing:
+            raise ModelError(f"Reference(s) {missing} do not exist in the model")
+
+    def remove_object(self, rid: str, cascade: bool = True) -> dict:
+        """Remove an object and take it out of every reference list that holds it. Refused when a
+        single-reference field points at it (that would leave a dangling reference) or for
+        structural objects. cascade: also remove the objects it referenced that nothing else
+        references any more (e.g. a system's own schedules and component), recursively.
+        Returns {'removed': [...labels], 'detached': [(owner label, field)]}."""
+        el = self.by_rid(rid)
+        if el is None:
+            raise ModelError(f"No object {rid}")
+        if el.tag in STRUCTURAL:
+            raise ModelError(f"{el.tag} objects cannot be removed (geometry or model structure)")
+        removed, detached = [], []
+        todo = [el]
+        while todo:
+            e = todo.pop(0)
+            r = e.get("rid")
+            holders = self.referrers(r)
+            single = [(o, f) for o, f in holders if self._ref_kind(o.tag, f) != "list"]
+            if single:
+                if e is el:
+                    raise ModelError(f"{self.label(e)} is referenced by " + ", ".join(
+                        f"{self.label(o)}/{f}" for o, f in single[:5]) + " (a single reference); change that first")
+                continue  # a child still in use by a single reference: keep it
+            if e is not el and holders:
+                continue  # a child still referenced from elsewhere: keep it
+            children = [] if not cascade else [
+                c for f in e if isinstance(f.tag, str) and REF_LIST.match((f.text or "").strip())
+                for c in self.refs(e, f.tag)]
+            for o, f in holders:
+                fl = o.find(f)
+                fl.text = " ".join(x for x in fl.text.split() if x != r)
+                detached.append((self.label(o), f))
+            removed.append(self.label(e))
+            self._remove_element(e)
+            for c in children:
+                if c.tag not in STRUCTURAL and c.get("rid") in self._by_rid and c not in todo:
+                    todo.append(c)
+        return {"removed": removed, "detached": detached}
+
+    def _remove_element(self, el) -> None:
+        prev = el.getprevious()
+        if prev is not None:
+            prev.tail = el.tail
+        self.root.remove(el)
+        self._by_rid.pop(el.get("rid"), None)
+
     def _next_rid(self) -> int:
         return max((int(r[1:]) for r in self._by_rid if r[1:].isdigit()), default=0) + 1
 
@@ -617,7 +754,7 @@ class Model:
 def diff(a: "Model", b: "Model", limit: int = 50) -> dict:
     """Differences between two models, matching objects by rid: added/removed objects and
     changed fields. Geometry objects are only counted (they are many and seldom interesting)."""
-    geometry = {"VERTEX", "EDGE", "FACE", "FACE_SIDE", "CELL", "RELATIVE_POSITION"}
+    geometry = GEOMETRY
     ra, rb = set(a._by_rid), set(b._by_rid)
     lab = lambda m, r: f"{r} {m.by_rid(r).tag} {field_text(m.by_rid(r), 'id')}".rstrip()
     added = sorted(rb - ra, key=lambda r: int(r[1:]) if r[1:].isdigit() else 0)

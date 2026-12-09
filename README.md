@@ -67,6 +67,8 @@ Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højr
 | `get_element` | Ét objekt med alle felter, slået op på reference (`#9`) eller navn |
 | `xpath_query` | Generisk XPath-opslag (maks. 50 resultater) |
 | `set_value` | Ændrer felter i en **kopi** (`model__v2.xml`); inputmodellen røres aldrig |
+| `copy_object` | Kopierer et system, skema, en kontrol eller komponent (evt. med egne underobjekter) og sætter kopien på en zone eller et system |
+| `remove_object` | Fjerner et system eller skema fra en kopi af modellen, inkl. de dele, intet andet bruger |
 | `validate_model` | Tjekker, at referencer og feltlister er konsistente |
 | `diff_models` | Forskellen mellem to modeller (ændrede felter, tilføjede/fjernede objekter) |
 | `list_result_variables` | De resultatvariabler BSim kan skrive (ude, zone, konstruktion, vindue), og modellens objekt-id'er |

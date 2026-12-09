@@ -193,3 +193,52 @@ Referencer opløses i to trin: Læs `#n` i feltet, og slå derefter `/DIS2/*[@ri
   linjer er forskellige.
 - `diff_models(a, b)` matcher objekter på rid og viser ændrede felter og tilføjede eller fjernede
   objekter. Geometri tælles kun.
+
+## Referencefelter: liste eller én reference
+
+En værdi som `#5` kan være en liste med ét element eller én reference. Det kan ikke ses af
+filen. Det står i BSim's klassedeklarationer (`DISMDL/*.h`, kun læst):
+- Et medlem `STEPaggr *` er en **referenceliste** (`#1 #2`, tom = ingen).
+- `Klasse *` eller `STEPselect` er **én reference** (`#n` eller `$`).
+- Kun medlemmer, der står i klassens feltliste (`_p[]`), er XML-felter.
+- XML-tagget kobles til klassen via registreringen `"TAG", PopKlasse, PushKlasse` i `.cpp`.
+
+`tools/ref_fields_from_bsim.py` laver tabellen `server/bsim_mcp/adapter/ref_fields.json` for alle
+106 objekttyper og afviser den, hvis den strider mod eksemplerne. Kør scriptet igen ved en ny
+BSim-version.
+
+Eksempler:
+- `SYSTEM`: `has_component` er én reference, og `has_schedule` er en liste.
+- `SCHEDULE`: `has_control` og `has_time_definition` er hver én reference.
+- `THERMAL_ZONE`: `composed_of` og `has_service` er lister.
+- `ROOM`: `behave_like` er én reference.
+- `MIXING`: `air_source` er én reference (`STEPselect`).
+
+## Kopiér og fjern objekter (v0.3, fase 1)
+
+- **Kopi:**
+  - Objektet kopieres med et nyt rid (højeste + 1) og skrives som sidste linje før `</DIS2>`, med
+    samme layout som BSim.
+  - Referencerne peger på de samme objekter som originalen (overfladisk kopi). Med `deep` kopieres
+    de nævnte felters objekter også, ét niveau ned.
+  - Kopiens `<id>` må gerne omdøbes.
+  - Med `attach` kan kopien sættes på en referenceliste, fx `THERMAL_ZONE/has_service`.
+- **Fjern:**
+  - Objektet fjernes fra alle referencelister, der indeholder det.
+  - Det afvises, hvis en enkelt reference peger på det.
+  - Med `cascade` fjernes også de objekter, det pegede på, hvis intet andet bruger dem længere.
+    Delte objekter bevares (i Office2 bruges TIME_DEFINITION #698 af flere skemaer).
+- **Afvist:** geometri, `DIS_PROJECT`, `BUILDING`, `SITE`, `THERMAL_ZONE`, `ROOM`, `PARAM_LIST`,
+  `CONSTRUCTION` og `WINDOOR`.
+- **Verifikation efter gemning:** `validate()` uden fund, og `diff` viser præcis de forventede
+  tilføjede og fjernede objekter og ændrede referencefelter. Ellers slettes filen.
+- **Verificeret med BSimCLI 8.26.12.1 på Office2** (qLighting i ThermalZone246, året):
+
+  | Variant | qLighting |
+  |---|---|
+  | Original | 232,6 kWh |
+  | Kopi af belysningssystemet sat på zonen | 465,2 kWh (2×) |
+  | Dyb kopi (`deep=["has_component", "has_schedule"]`) med halv last | 348,9 kWh (1,5×; originalen uændret) |
+  | Belysningssystemet fjernet | 0 |
+
+  At fjerne udluftningssystemet gav `qVenting` = 0. Alle varianter kørte med exit 0.

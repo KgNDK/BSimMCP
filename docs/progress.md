@@ -127,3 +127,11 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - TOM-porten er kontrolleret mod de originale funktioner og mellem Python og JavaScript (`docs/parameter-variation.md`).
 - **Fund:** BSimCLI giver af og til exit 0 med `-nan` i alle værdier (1–4 % af kørslerne, også én ad gangen). Det fanges nu som `NAN_RESULTS`, og variationen kører modellen igen. Det bør meldes som et BSim-issue.
 - Forsøg med en databasekopi pr. kørsel (`own_database` i `cli.start`) ændrede ikke noget. Parameteren er beholdt, men bruges ikke som standard.
+
+## v0.3 – plan og fase 1 (kopiér og fjern objekter)
+- Plan: `docs/plan-v0.3.md` (7 faser, checkpoints A–C).
+- `set_values` udgår, fordi `set_value(changes=[...])` allerede samler flere ændringer i én fil.
+- Om et referencefelt er en liste eller én reference, er læst ud af BSim's klasser (`DISMDL/*.h`, kun læst): `tools/ref_fields_from_bsim.py` → `adapter/ref_fields.json` (106 typer), tjekket mod alle eksempler.
+- `copy_object` (overfladisk eller `deep`, `attach_to`) og `remove_object` (`cascade`, delte objekter bevares) er tilføjet. Verifikationen efter gemning kræver præcis de forventede objekter og felter.
+- Verificeret med BSimCLI på Office2: kopieret belysning giver 2× qLighting, en dyb kopi med halv last 1,5×, og en fjernet belysning 0 (`docs/xml-structure.md`).
+- Note: BSim-repoet har en ændring i `.vscode/settings.json` fra kl. 09:26 (farver). Den er ikke fra pluginarbejdet og er ikke rørt.
