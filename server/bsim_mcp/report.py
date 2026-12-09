@@ -143,7 +143,8 @@ def _duration_chart(dur: dict, limits=(26, 27)):
         ax.plot(dur["x_hours"], v["values"], label=z)
     for i, t in enumerate(limits):
         ax.axhline(t, color="grey", lw=0.8, ls="--")
-        ax.text(dur["x_hours"][-1], t, f" {t} °C", va="top" if i == 0 else "bottom", fontsize=7, color="grey")
+        ax.text(dur["x_hours"][-1], t, f"{t} °C", ha="right", va="top" if i == 0 else "bottom", fontsize=7,
+                color="grey", bbox={"fc": "white", "ec": "none", "pad": 0.5})
     ax.set_xlabel("Timer i året")
     ax.set_ylabel(f"{dur['variable']} [{dur['unit']}]")
     ax.legend(frameon=False, fontsize=8)

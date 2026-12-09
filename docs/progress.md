@@ -178,3 +178,7 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 
 ## Version 0.3.0 (2026-12-09)
 - Udgivet med faserne 1–7 ovenfor: kopiér/fjern objekter, skemaer, målsøgning og Pareto, vejrfil og periode, konstruktioner fra databasen, Word-rapport og oprydning.
+
+## Version 0.3.1 (2026-12-09)
+- README skrevet om efter mønster fra velbesøgte projekter: pitch og badges, billede fra en rigtig rapport, funktioner grupperet efter formål, eksempler, mermaid-diagram, sammenklappelige værktøjslister, FAQ og kendte begrænsninger. Billedet ligger i `docs/images/rapport.png`.
+- Rapportens varighedskurve: etiketterne for 26 og 27 °C har hvid baggrund, så linjen ikke krydser teksten.

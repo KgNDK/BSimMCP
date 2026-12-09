@@ -1,135 +1,340 @@
+<div align="center">
+
 # bsim-plugin
 
-Et Claude-plugin, der kan læse, ændre og simulere BSim-bygningsmodeller via BSimCLI. Det kan også tjekke modeller mod branchevejledningerne for indeklima og køre parametervariationer med mange varianter parallelt. Pluginnet indeholder en MCP-server og fem skills.
+**Tal med dine BSim-modeller.**<br>
+Et Claude-plugin, der læser, ændrer, simulerer og vurderer BSim-bygningsmodeller gennem BSimCLI.
+
+[![Release](https://img.shields.io/github/v/release/KgNDK/BSimMCP?label=version)](https://github.com/KgNDK/BSimMCP/releases)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
+![BSim](https://img.shields.io/badge/BSim-8.26.12.1-2E7D32)
+![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB)
+![MCP](https://img.shields.io/badge/MCP-37%20v%C3%A6rkt%C3%B8jer-6E56CF)
+
+[Hurtig start](#hurtig-start) ·
+[Hvad kan den?](#hvad-kan-den) ·
+[Eksempel](#et-eksempel) ·
+[Sådan virker det](#sådan-virker-det) ·
+[Værktøjer](#værktøjer) ·
+[FAQ](#faq-og-fejlfinding)
+
+<img src="docs/images/rapport.png" alt="Uddrag af en rapport lavet med make_report: nøgletal, månedligt varmeforbrug, varighedskurve, vurdering mod branchevejledningen og følsomhed fra en parametervariation" width="900">
+
+<sub>Uddrag af en Word-rapport, som pluginnet har lavet ud fra en simulering og en parametervariation med 80 modeller.</sub>
+
+</div>
+
+---
+
+Du beskriver opgaven på almindeligt dansk, og Claude gør resten:
+- finder de rigtige felter i modellen
+- laver ændringen i en **kopi**
+- kører BSimCLI og læser resultaterne
+- sammenholder dem med branchevejledningerne for indeklima
+
+Din inputmodel bliver aldrig ændret.
+
+```text
+Du:     Hvor mange personer kan kontoret have, før der er over 150 timer over 27 °C i brugstiden?
+Claude: 6 personer giver 127 timer; 7 personer giver 156. Fundet med 7 simuleringer på 6 sekunder.
+```
+
+## Hvad kan den?
+
+| | |
+|---|---|
+| 🔍 **Forstå en model** | Zoner, arealer, konstruktioner med U-værdier, systemer og skemaer i klar tekst ("hverdage kl. 08–17, jan–apr og okt–dec"). |
+| ✏️ **Ændre den sikkert** | Sæt værdier, skift opbygning fra BSim-databasen, vejrfil eller periode, ret skemaer, luk uger (ferie), kopiér eller fjern systemer. Alt sker i en ny fil, som valideres og sammenlignes med originalen. |
+| ▶️ **Simulere** | Kører BSimCLI på en kopi i baggrunden og finder selv årsagen, hvis noget går galt (manglende vejrfil, tom resultatliste, NaN-resultater). |
+| 📊 **Forstå resultaterne** | Nøgletal pr. zone, timer over 26/27 °C, energi pr. måned, varighedskurver og typiske døgn, klar til grafer og CSV. |
+| ✅ **Tjekke mod branchevejledningen** | Personer, udstyr, belysning, ventilation, sætpunkter, brugstid, placering og vejrfil. Efter kørslen vurderes overtemperatur og CO₂ i brugstiden, med kilde og sidetal. |
+| 🎲 **Parametervariation** | Hundredvis af varianter med Sobol-, tilfældig eller fuldfaktoriel sampling, kørt parallelt. Viser følsomhed (Spearman ρ), Pareto-front og et interaktivt parallelkoordinatplot. |
+| 🎯 **Målsøgning** | Finder den højeste eller laveste værdi af en parameter, der stadig opfylder dine krav. |
+| 📄 **Rapport** | Word-rapport med model, skemaer, tjek, grafer, vurdering og variation. |
+| 🧹 **Oprydning** | Overblik over kørsler og frigørelse af plads. Programmet viser altid, hvad der slettes, før det sletter. |
+
+## Hurtig start
 
 **Krav:**
-- Windows
-- en lokal BSim-installation med `BSimCLI.exe` (testet med BSim 8.26.12.1)
+- Windows med BSim installeret (`BSimCLI.exe`, testet med 8.26.12.1)
+- [Claude Code](https://claude.com/claude-code)
 - [uv](https://docs.astral.sh/uv/)
-- Claude Code
 
-Modeller skal være gemt som `.xml`, `.disxml` eller `.bsimxml`. `.dis` (STEP-tekst) understøttes ikke.
+**Trin:**
 
-## Installation
-
-1. **Installér uv**, hvis det ikke allerede er gjort:
+1. **Installér uv**, hvis du ikke har det:
 
    ```powershell
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
 
-2. **Fortæl pluginnet, hvor BSimCLI ligger:**
+2. **Fortæl pluginnet, hvor BSimCLI ligger.** Åbn derefter terminalen og Claude Code igen.
 
    ```powershell
    setx BSIM_CLI_PATH "C:\Program Files (x86)\BUILD\BSim\BSim 8.26.12.1\BSimCLI.exe"
    ```
 
-   Luk og åbn terminalen og Claude Code igen, så variablen kommer med.
-
-3. **Tilføj marketplace og installér** i Claude Code:
+3. **Installér pluginnet** i Claude Code:
 
    ```text
    /plugin marketplace add KgNDK/BSimMCP
    /plugin install bsim-plugin@bsim-mcp
    ```
 
-   Har du en lokal kopi af repoet, kan du i stedet bruge `/plugin marketplace add C:\sti\til\BSimMCP`.
+4. **Genstart Claude Code** og skriv `Kør bsim_info`. Svaret viser BSimCLI-stien og BSim-versionen.
 
-4. **Genstart Claude Code og test:** Skriv "Kør bsim_info". Svaret skal vise BSimCLI-stien og BSim-versionen.
+Første gang henter uv selv Python-afhængighederne. Det tager under et minut.
+Du opdaterer med `/plugin marketplace update bsim-mcp` og en genstart.
 
-Første gang installerer uv selv Python-afhængighederne (`mcp`, `lxml`). Det tager et halvt minut.
+> [!NOTE]
+> Modeller skal være gemt som `.xml`, `.disxml` eller `.bsimxml`. Det gamle `.dis`-format (STEP-tekst) understøttes ikke. Gem det som XML i BSim først.
 
-**Opdatering:** `/plugin marketplace update bsim-mcp` og genstart.
+## Et eksempel
 
-## Eksempler på opgaver
+Giv den fulde sti til modellen. Kopier den i Stifinder med Shift + højreklik → *Kopiér som sti*.
 
-Giv altid den fulde sti til modellen. Kopier den fra Stifinder med Shift + højreklik → *Kopiér som sti*.
+> **Tjek C:\Projekter\Kontor.bsimxml mod branchevejledningen. ThermalZone1 er et kontor.**
 
-- "Beskriv modellen C:\Projekter\Skole\Kontor.bsimxml"
-- "Tjek C:\Projekter\Skole\Kontor.bsimxml mod branchevejledningen. ThermalZone1 er et klasselokale, ThermalZone2 et kontor."
-- "Sæt varmesætpunktet til 21 °C, simulér begge versioner og sammenlign varmeforbruget"
-- "Hvor mange timer er der over 26 og 27 °C i brugstiden?"
-- "Vis en varighedskurve for operativ temperatur og månedligt varmeforbrug"
-- "Lav en parametervariation på C:\Projekter\Skole\Kontor.bsimxml: infiltration 0,05–0,35, 1–11 personer og solafskærmning 0,2–0,8, 50 modeller. Hvad betyder mest for timer over 27 °C i brugstiden?"
+Claude kører `check_model` og svarer med fund som:
+- *"Udstyr 125 W til 4 arbejdspladser; mindst 80 W pr. arbejdsplads"*
+- *"Modellens placering passer ikke med vejrfilen. BSim regner solen ud fra placeringen"*
 
-## Sikkerhed for dine modeller
+Hvert fund har en kilde og det BSim-felt, der skal rettes.
 
-- **Inputmodellen ændres aldrig.** Ændringer skrives til en ny fil (`model__v2.bsimxml`, `__v3`, …). Den nye fil valideres og sammenlignes med originalen, så kun de ønskede felter er ændret.
-- **Simuleringer kører på en kopi** i `runs/<model>_<tid>/` ved siden af modellen. BSimCLI skriver 12–20 MB pr. kørsel. Ligger modellen i OneDrive, kan du bede Claude bruge en lokal `runs_dir`.
+> **Variér personer 1–11, infiltration 0,05–0,35 og solafskærmning 0,2–0,8 med 80 modeller. Hvad betyder mest for overtemperaturen?**
+
+Claude bygger og validerer varianterne og kører dem parallelt. Svaret er, at antal personer
+dominerer (ρ = 0,99), mens infiltration og solafskærmning næsten ingen betydning har inden for de
+valgte grænser. Med parallelkoordinatplottet kan du selv filtrere i løsningerne i browseren.
+
+> **Giv betonvæggene en isoleret opbygning fra databasen og vis effekten.**
+
+`search_constructions` finder kandidaterne, og `set_construction` skifter opbygningen i en kopi,
+hvor U går fra 2,82 til 0,34 W/m²K. Værdierne er præcis dem, BSimCLI selv regner ud. Derefter
+simuleres og sammenlignes de to versioner.
+
+Flere opgaver, du kan prøve:
+
+- "Hvornår kører ventilationen? Luk den i uge 28–31"
+- "Skift til vejrfilen Danmark_2013 og simulér kun juni–august"
+- "Vis en varighedskurve for den operative temperatur og varmeforbruget pr. måned"
+- "Lav en rapport af den sidste kørsel"
+- "Hvor meget fylder mine kørsler, og hvad kan ryddes op?"
+
+## Sådan virker det
+
+```mermaid
+flowchart LR
+    U([Du]) -->|dansk tekst| C[Claude + skills]
+    C -->|MCP-værktøjer| S[bsim-plugin<br/>MCP-server]
+    S -->|læser| M[(Model<br/>.bsimxml)]
+    S -->|skriver kopi| V[(model__v2<br/>.bsimxml)]
+    S -->|læser| D[(BSim-database<br/>.disdb)]
+    S -->|kører| B[BSimCLI.exe]
+    B --> R[(runs/…<br/>resultater)]
+    R --> S
+```
+
+- **MCP-serveren** (`server/bsim_mcp/`) er skrevet i Python. Al viden om BSim's XML-format,
+  database, vejrfiler og BSimCLI ligger i `adapter/`. Den er udledt af BSim's kildekode og
+  verificeret med rigtige kørsler, og kilderne står i `docs/`.
+- **Skills** (`skills/`) lærer Claude arbejdsgangen og de faglige forbehold, fx at spørge om
+  rumtyper før et tjek og at angive kilden til grænseværdier.
+
+### Dine modeller er i sikkerhed
+
+- **Inputmodellen ændres aldrig.** Ændringer skrives til `model__v2.bsimxml`, `__v3` osv.
+  Den nye fil valideres, og den afvises, hvis den adskiller sig fra originalen på andet end det
+  ønskede.
+- **Simuleringer kører på en kopi** i `runs/<model>_<tid>/` ved siden af modellen.
+- **Oprydning** sker kun i mapper, pluginnet selv har lavet, og først efter en prøvevisning.
 
 ## Værktøjer
 
+37 MCP-værktøjer. Du kalder dem ikke selv, men det er rart at vide, hvad Claude har at arbejde med.
+
+<details>
+<summary><b>Læs og forstå modellen</b></summary>
+
 | Værktøj | Formål |
 |---|---|
-| `bsim_info` | Viser BSimCLI-stien og BSim-versionen, så forbindelsen kan testes |
-| `describe_model` | Kompakt overblik: periode, options, zoner (areal, volumen, systemer), konstruktioner efter placering, resultatlister |
+| `bsim_info` | BSimCLI-stien og BSim-versionen (test af forbindelsen) |
+| `describe_model` | Periode, options, zoner (areal, volumen, systemer), konstruktioner efter placering, resultatlister |
 | `list_zones` | Zoner med rum, nabo-rum og alle systemer |
 | `get_element` | Ét objekt med alle felter, slået op på reference (`#9`) eller navn |
 | `xpath_query` | Generisk XPath-opslag (maks. 50 resultater) |
-| `set_value` | Ændrer felter i en **kopi** (`model__v2.xml`); inputmodellen røres aldrig |
 | `describe_schedules` | Hvornår systemerne kører, i ord: skemaer, driftstimer pr. år, en uge time for time og delte skemaer |
-| `set_schedule` | Ændrer timer, dage, måneder, uger eller dagsprofil for ét system, eller lukker uger (ferie); delte skemaer kopieres først |
-| `list_weather_files` | Vejrfilerne i installationens Climate-mappe (station, placering, format, dage) |
-| `set_weather` | Skifter vejrfil i en kopi og opdaterer placeringen (LOCATION) som BSim's GUI |
-| `set_period` | Sætter simuleringsperioden i en kopi (inden for ét år) |
-| `list_constructions` | Modellens opbygninger med lag fra BSim-databasen, antal brugere og U-værdier |
+| `list_constructions` | Opbygningerne med lag fra BSim-databasen, antal brugere og U-værdier |
 | `search_constructions` | Søg i databasens opbygninger efter sfb eller navn |
-| `set_construction` | Giver vægge, tage eller gulve en anden opbygning i en kopi (U regnes som i BSim) |
-| `copy_object` | Kopierer et system, skema, en kontrol eller komponent (evt. med egne underobjekter) og sætter kopien på en zone eller et system |
-| `remove_object` | Fjerner et system eller skema fra en kopi af modellen, inkl. de dele, intet andet bruger |
+| `list_weather_files` | Vejrfilerne i installationens Climate-mappe (station, placering, format, dage) |
 | `validate_model` | Tjekker, at referencer og feltlister er konsistente |
-| `diff_models` | Forskellen mellem to modeller (ændrede felter, tilføjede/fjernede objekter) |
-| `list_result_variables` | De resultatvariabler BSim kan skrive (ude, zone, konstruktion, vindue), og modellens objekt-id'er |
-| `run_simulation` | Simulerer en kopi. Valgfrit med `params`, `options` og `variables`. Lange kørsler fortsætter i baggrunden |
+| `diff_models` | Forskellen mellem to modeller (ændrede felter, tilføjede og fjernede objekter) |
+
+</details>
+
+<details>
+<summary><b>Ændr modellen (altid i en kopi)</b></summary>
+
+| Værktøj | Formål |
+|---|---|
+| `set_value` | Ændrer et eller flere felter |
+| `set_schedule` | Timer, dage, måneder, uger eller dagsprofil for ét system, eller lukning af uger (ferie). Delte skemaer kopieres først |
+| `set_construction` | Ny opbygning til vægge, tage eller gulve. Tykkelse, R og U regnes som i BSim |
+| `set_weather` | Ny vejrfil. Placeringen (LOCATION) opdateres som i BSim's GUI |
+| `set_period` | Simuleringsperioden (inden for ét år) |
+| `copy_object` | Kopierer et system, skema, en kontrol eller komponent, evt. med egne underobjekter |
+| `remove_object` | Fjerner et system eller skema inkl. de dele, intet andet bruger |
+
+</details>
+
+<details>
+<summary><b>Simulér og læs resultater</b></summary>
+
+| Værktøj | Formål |
+|---|---|
+| `list_result_variables` | De resultatvariabler, BSim kan skrive, og modellens objekt-id'er |
+| `run_simulation` | Simulerer en kopi. Lange kørsler fortsætter i baggrunden |
 | `get_simulation_status` | Status for en kørsel (RUNNING, OK eller fejl med årsag) |
 | `summarize_results` | Nøgletal pr. zone: min/maks/middel, timer over 26/27 °C og kWh |
-| `results_series` | Kompakte serier til grafer: pr. måned, pr. dag, typisk døgn, varighedskurve eller op til to ugers timer |
-| `export_results` | Skriver timeværdierne som en ren CSV i kørselsmappen (til Excel og egne scripts) |
-| `check_model` | Tjekker indstillinger pr. zone mod branchevejledningerne for indeklima (nybyggeri/renovering og skoler) og finder åbenlyse modelfejl |
-| `check_results` | Overtemperatur (TopMean) og CO₂ i brugstiden mod vejledningernes grænser. Finder også varme, der ikke kan holde sætpunktet |
-| `create_variation` | Parametervariation: bygger varianter af en basismodel ud fra fordelinger (interval, værdiliste, normal, tabel, udtryk) med Sobol-, tilfældig eller fuldfaktoriel sampling. Hver variant valideres |
-| `run_variation` | Simulerer varianterne parallelt i baggrunden (`workers`). Kan fortsættes; `.g97`/`.s97` slettes efter OK kørsel |
-| `get_variation_status` | Fremdrift, estimat og fejlede modeller med årsag |
-| `variation_results` | Nøgletal pr. model med tidsfilter → Excel og Data Explorer-fil, min/median/maks og følsomhed (Spearman ρ) |
-| `find_value` / `find_value_status` | Målsøgning: den laveste eller højeste værdi af én parameter, der opfylder krav til resultaterne (fx timer over 27 °C ≤ 100), med parallelle simuleringer |
-| `variation_pareto` | Pareto-front i en variation: de modeller, der er bedst i kompromiset mellem to eller flere mål |
-| `list_runs` | Kørsler, variationer og søgninger i en mappe med status, alder og størrelse |
-| `clean_runs` | Frigør plads: rå BSim-logfiler, overflødige genkørsler eller hele mapper (viser først, hvad der slettes) |
-| `make_report` | Word-rapport (.docx) af en kørsel: model, skemaer, tjek, nøgletal, grafer og vurdering mod branchevejledningen, evt. med en variation |
-| `variation_pcp` | Interaktivt parallelkoordinatplot som én offline HTML-fil: filtrering på akserne eller med min/maks, histogrammer, tabeller over synlige løsninger og TOM-følsomhed (også for det filtrerede udsnit) |
+| `results_series` | Serier til grafer: pr. måned, pr. dag, typisk døgn, varighedskurve eller timeværdier |
+| `export_results` | Timeværdierne som en ren CSV (til Excel og egne scripts) |
+| `make_report` | Word-rapport (.docx) af en kørsel, evt. med en variation |
 
-## Skills
+</details>
 
-- `bsim-modelling`: Arbejdsgang (beskriv → ændr kopi → simulér → sammenlign), modellens opbygning og faldgruber.
-- `bsim-tjek`: Tjek mod branchevejledningerne. Den spørger om rumtyper, kører `check_model` og `check_results` og viser fejl og advarsler med kilde og BSim-felt.
-- `bsim-resultater`: Nøgletal, overtemperatur, energi og sammenligning af varianter i klare tabeller med dansk talformat og faglige forbehold.
-- `bsim-grafer`: Vælger graftype efter spørgsmålet (månedssøjler, varighedskurve, typisk døgn, …), henter data med `results_series` og tegner grafen.
-- `bsim-parametervariation`: Oversætter "variér X og Y" til parametre, tester få modeller først, kører resten og præsenterer følsomheden. Erstatter Excel/AutoIt-løsningen BSim Parameter Variation.
+<details>
+<summary><b>Tjek mod branchevejledningen</b></summary>
 
-## Fejlfinding
-
-| Symptom | Løsning |
+| Værktøj | Formål |
 |---|---|
-| `bsim_info` siger, at BSimCLI ikke er sat op | Sæt `BSIM_CLI_PATH` (trin 2) og genstart Claude Code |
-| Værktøjerne mangler i Claude | Kør `/plugin` og se, om `bsim-plugin` er slået til. Tjek, at `uv` virker i en ny terminal |
-| Kørsel fejler med `MODEL_LOAD` / exit 30 | Vejr- eller databasefilen findes ikke. Fejlbeskeden viser, hvilken |
-| Resultatfilen er tom (`NO_DATA`) | Modellens resultatliste er tom eller fejlstavet. Pluginnet tilføjer selv en standardliste, eller brug `variables` |
+| `check_model` | Indstillinger pr. zone mod branchevejledningerne for indeklima (nybyggeri/renovering og skoler) og åbenlyse modelfejl |
+| `check_results` | Overtemperatur (TopMean) og CO₂ i brugstiden mod grænserne. Finder også varme, der ikke kan holde sætpunktet |
+
+</details>
+
+<details>
+<summary><b>Parametervariation og målsøgning</b></summary>
+
+| Værktøj | Formål |
+|---|---|
+| `create_variation` | Varianter ud fra fordelinger (interval, værdiliste, normal, tabel, udtryk) med Sobol-, tilfældig eller fuldfaktoriel sampling. Hver variant valideres |
+| `run_variation` | Simulerer varianterne parallelt i baggrunden. Kan genoptages, og NaN-kørsler gentages |
+| `get_variation_status` | Fremdrift, estimat og fejlede modeller med årsag |
+| `variation_results` | Nøgletal pr. model → Excel og Data Explorer-fil, min/median/maks og følsomhed (Spearman ρ) |
+| `variation_pcp` | Interaktivt parallelkoordinatplot som én offline HTML-fil: filtre, histogrammer, tabeller og TOM-følsomhed |
+| `variation_pareto` | Pareto-front: de modeller, der er bedst i kompromiset mellem to eller flere mål |
+| `find_value` / `find_value_status` | Målsøgning: den laveste eller højeste værdi af én parameter, der opfylder kravene |
+
+</details>
+
+<details>
+<summary><b>Oprydning</b></summary>
+
+| Værktøj | Formål |
+|---|---|
+| `list_runs` | Kørsler, variationer og søgninger med status, alder og størrelse |
+| `clean_runs` | Rå BSim-logfiler, overflødige genkørsler eller hele mapper. Prøvevisning som standard |
+
+</details>
+
+### Skills
+
+| Skill | Bruges når du … |
+|---|---|
+| `bsim-modelling` | vil forstå eller ændre en model (beskriv → ændr kopi → simulér → sammenlign) |
+| `bsim-tjek` | vil have modellen eller resultaterne vurderet mod branchevejledningen |
+| `bsim-resultater` | spørger "hvordan gik det?". Viser nøgletal, overtemperatur, energi og rapport |
+| `bsim-grafer` | vil se en graf. Vælger graftypen efter spørgsmålet |
+| `bsim-parametervariation` | vil variere parametre. Afløser Excel/AutoIt-værktøjet BSim Parameter Variation |
+
+## FAQ og fejlfinding
+
+<details>
+<summary><b><code>bsim_info</code> siger, at BSimCLI ikke er sat op</b></summary>
+
+Sæt `BSIM_CLI_PATH` (trin 2 i hurtig start), og genstart Claude Code helt. Variablen bliver kun
+læst, når programmet starter.
+</details>
+
+<details>
+<summary><b>Værktøjerne mangler i Claude</b></summary>
+
+Kør `/plugin`, og se om `bsim-plugin` er slået til. Tjek også, at `uv --version` virker i en ny
+terminal.
+</details>
+
+<details>
+<summary><b>Kørslen fejler med <code>MODEL_LOAD</code> (exit 30)</b></summary>
+
+Vejr- eller databasefilen findes ikke på den sti, modellen har gemt. Fejlbeskeden viser hvilken.
+Læg filen ved siden af modellen, eller brug `set_weather`.
+</details>
+
+<details>
+<summary><b>Resultatfilen er tom (<code>NO_DATA</code>)</b></summary>
+
+Modellens resultatliste er tom eller fejlstavet. Pluginnet tilføjer selv en standardliste, eller
+du kan bede om bestemte variabler.
+</details>
+
+<details>
+<summary><b>Status <code>NAN_RESULTS</code></b></summary>
+
+BSimCLI slutter af og til uden fejl, men med `nan` i alle værdier (1–4 % af kørslerne). Kør den
+igen. Variationer og målsøgninger gør det selv, op til 3 gange.
+</details>
+
+<details>
+<summary><b>Modellen ligger i OneDrive</b></summary>
+
+Hver kørsel skriver 12–20 MB. Bed Claude bruge en lokal mappe til kørslerne, og ryd op med
+`clean_runs`.
+</details>
+
+### Kendte begrænsninger
+
+- Kun Windows. BSimCLI findes kun til Windows.
+- `.dis` (STEP-tekst) og `.epw` skal først gemmes eller importeres i BSim's GUI.
+- Vinduer og døre kan ikke få en ny opbygning fra databasen. Brug `set_value` på `WINDOOR/of_type`.
+- En simulering kan kun dække ét kalenderår, fordi BSimCLI's resultatfil kun dækker det første år.
 
 ## Dokumentation
 
-- `docs/cli-contract.md`: BSimCLI's flag, exitkoder og resultatformat.
-- `docs/xml-structure.md`: modellens XML-struktur og skrivning.
-- `docs/bsim-systems.md`: systemfelternes enheder og skemalogik (fra BSim-kildekoden).
-- `docs/result-variables.md`: resultatvariabler og stavemåde.
-- `docs/parameter-variation.md`: parametervariation, og hvordan den svarer til det gamle Excel-ark og scriptet.
-- `docs/reference/`: BSimCLI-brugervejledning og tal fra branchevejledningerne med side og citat.
-- `docs/progress.md`: udviklingslog.
+Alt, hvad pluginnet ved om BSim, er dokumenteret med kilde i BSim's kildekode eller i en kørsel:
+
+| Fil | Indhold |
+|---|---|
+| [`docs/cli-contract.md`](docs/cli-contract.md) | BSimCLI's flag, exitkoder og resultatformat |
+| [`docs/xml-structure.md`](docs/xml-structure.md) | Modellens XML-struktur, og hvordan den skrives |
+| [`docs/bsim-systems.md`](docs/bsim-systems.md) | Systemfelternes enheder og skemalogik |
+| [`docs/constructions.md`](docs/constructions.md) | Opbygninger, databasen og U-værdiberegningen |
+| [`docs/weather-period.md`](docs/weather-period.md) | Vejrfilsformatet, placering og simuleringsperiode |
+| [`docs/result-variables.md`](docs/result-variables.md) | Resultatvariabler og stavemåde |
+| [`docs/parameter-variation.md`](docs/parameter-variation.md) | Parametervariation, målsøgning og Pareto |
+| [`docs/reference/`](docs/reference/) | BSimCLI-brugervejledning og branchevejledningernes tal med side og citat |
+| [`docs/progress.md`](docs/progress.md) | Udviklingslog med fund og verifikationer |
 
 ## Udvikling
 
 ```powershell
+git clone https://github.com/KgNDK/BSimMCP
+cd BSimMCP
 uv sync
-uv run pytest            # tests mærket @pytest.mark.bsim springes over uden BSIM_CLI_PATH
+uv run pytest                 # uden BSimCLI: tests mærket @pytest.mark.bsim springes over
+$env:BSIM_CLI_PATH = "C:\Program Files (x86)\BUILD\BSim\BSim 8.26.12.1\BSimCLI.exe"
+uv run pytest                 # med BSimCLI: også rigtige simuleringer
 ```
 
-Al viden om BSimCLI og XML-formatet ligger i `server/bsim_mcp/adapter/`. MCP-værktøjerne i `server/bsim_mcp/server.py` er et tyndt lag ovenpå.
+En lokal kopi kan installeres med `/plugin marketplace add C:\sti\til\BSimMCP`.
+
+**Opbygning:**
+- `server/bsim_mcp/server.py` er et tyndt MCP-lag.
+- Logikken ligger i `server/bsim_mcp/adapter/`.
+- Skills ligger i `skills/`.
+
+**Princip:** gæt aldrig på BSim's format. Læs kildekoden, verificér med BSimCLI og dokumentér det
+i `docs/`.
+
+<div align="center">
+<sub>Bygget til BSim fra BUILD, Aalborg Universitet. BSim er ikke en del af dette repo.</sub>
+</div>
