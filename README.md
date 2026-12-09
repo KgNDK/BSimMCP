@@ -252,6 +252,19 @@ Stier, zonenavne, rumtyper og klasser autoudfyldes.
 | `variation` | Opretter og kører en parametervariation og viser følsomheden |
 | `oprydning` | Viser pladsforbrug og rydder op efter accept |
 
+### Resources
+
+Data, du kan hægte på en besked i Claude Code med `@`:
+
+| Ressource | Indhold |
+|---|---|
+| `bsim://model/<sti>` | Overblik over en model (som `describe_model`) |
+| `bsim://run/<kørselsmappe>` | Status og nøgletal for en kørsel |
+| `bsim://guidelines` | Rumtyper, temperaturgrænser og tilladte timer med kilde og sidetal |
+| `bsim://variables` | Resultatvariabler med enhed |
+| `bsim://weather` | Installationens vejrfiler |
+| `bsim://docs/...` | Pluginnets dokumentation (fx `bsim://docs/cli-contract`) |
+
 ### Skills
 
 | Skill | Bruges når du … |

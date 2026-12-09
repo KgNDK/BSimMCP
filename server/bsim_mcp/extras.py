@@ -168,3 +168,118 @@ async def complete(ref, argument, context) -> Completion | None:
     else:
         return None
     return Completion(values=values[:MAX_VALUES], total=len(values), has_more=len(values) > MAX_VALUES)
+
+
+# ---- resources -----------------------------------------------------------------------------------
+
+import json  # noqa: E402
+
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError  # noqa: E402
+from mcp.server.mcpserver.resources.templates import ResourceSecurity  # noqa: E402
+
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+SKIP_DOCS = ("plan-", "progress")
+
+
+def _doc_reader(f: Path):
+    def read() -> str:
+        return f.read_text(encoding="utf-8")
+    return read
+
+
+def _register_docs() -> list[str]:
+    uris = []
+    if not DOCS.is_dir():  # an installed wheel without the repo's docs
+        return uris
+    for f in sorted(DOCS.glob("*.md")) + sorted((DOCS / "reference").glob("*.md")):
+        if f.name.startswith(SKIP_DOCS):
+            continue
+        rel = f.relative_to(DOCS).with_suffix("").as_posix()
+        first = next((ln.lstrip("# ").strip() for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()), rel)
+        uri = f"bsim://docs/{rel}"
+        mcp.resource(uri, name=f"docs/{rel}", title=first, mime_type="text/markdown",
+                     description=f"Pluginnets dokumentation: {first} (docs/{f.relative_to(DOCS).as_posix()})")(_doc_reader(f))
+        uris.append(uri)
+    return uris
+
+
+DOC_URIS = _register_docs()
+
+
+def guidelines_markdown() -> str:
+    lines = ["# Grænser fra branchevejledningerne for indeklima", "",
+             "Som pluginnet bruger dem i check_model og check_results. Kilder med sidetal i hver tabel.", "",
+             "## Rumtyper", "", "| Rumtype | Kategori | Klasser |", "|---|---|---|"]
+    lines += [f"| {rt} | {cat} | {', '.join(G.CLASSES[cat])} |" for rt, cat in G.ROOM_TYPES.items()]
+    lines += ["", "## Operativ temperatur (nedre–øvre °C)", "",
+              "Sommer = maj–sep, overgang = apr og okt, vinter = nov–mar.", "",
+              "| Kategori | Klasse | Sommer | Overgang | Vinter |", "|---|---|---|---|---|"]
+    fmt = lambda r: f"{r[0]:g}–{r[1]:g}".replace(".", ",")
+    for (cat, cls), per in G.TEMPERATURE.items():
+        lines.append(f"| {cat} | {cls} | {fmt(per['sommer'])} | {fmt(per['overgang'])} | {fmt(per['vinter'])} |")
+    lines += ["", "Kilder: " + "; ".join(f"{c}: {r}" for c, r in G.TEMPERATURE_REF.items()), "",
+              "## Tilladte timer i brugstiden over øvre grænse / over øvre grænse + 1 °C", "",
+              "| Kategori | apr–okt | nov–mar |", "|---|---|---|"]
+    show = lambda v: "ingen grænse" if v is None else f"{v[0]} / {v[1]}"
+    for cat, t in G.TOLERANCE.items():
+        lines.append(f"| {cat} | {show(t['apr-okt'])} | {show(t['nov-mar'])} |")
+    lines += ["", f"Ved brug 7 dage om ugen: apr–okt {show(G.TOLERANCE_7DAYS['apr-okt'])}, "
+                  f"nov–mar {show(G.TOLERANCE_7DAYS['nov-mar'])}. Pr. uges sommerferie fratrækkes "
+                  f"{G.HOLIDAY_DEDUCTION[0]} / {G.HOLIDAY_DEDUCTION[1]} timer.",
+              "Kilder: " + "; ".join(f"{c}: {r}" for c, r in G.TOLERANCE_REF.items())]
+    return "\n".join(lines) + "\n"
+
+
+@mcp.resource("bsim://guidelines", name="guidelines", title="Grænser fra branchevejledningerne",
+              mime_type="text/markdown",
+              description="Rumtyper, klasser, temperaturgrænser og tilladte timer med kilde og sidetal")
+def guidelines_resource() -> str:
+    return guidelines_markdown()
+
+
+@mcp.resource("bsim://variables", name="variables", title="Resultatvariabler", mime_type="application/json",
+              description="De resultatvariabler BSim kan skrive (ude, zone, konstruktion, vindue) med enhed")
+def variables_resource() -> str:
+    from bsim_mcp.adapter import variables as V
+    return json.dumps(V.catalogue(), ensure_ascii=False, indent=1)
+
+
+@mcp.resource("bsim://weather", name="weather", title="Vejrfiler", mime_type="application/json",
+              description="Vejrfilerne i BSim-installationens Climate-mappe med station og placering")
+def weather_resource() -> str:
+    from bsim_mcp import server as S
+    return json.dumps(S.list_weather_files(), ensure_ascii=False, indent=1)
+
+
+def _json_or_missing(d: dict, what: str) -> str:
+    if not d.get("ok"):
+        raise ResourceNotFoundError(f"{what}: {d.get('error')}")
+    return json.dumps(d, ensure_ascii=False, indent=1, default=str)
+
+
+@mcp.resource("bsim://model/{+path}", name="model", title="BSim-model", mime_type="application/json",
+              description="Overblik over en model (som describe_model). path: fuld sti, fx "
+                          "bsim://model/C:/Projekter/Kontor.bsimxml",
+              security=ResourceSecurity(exempt_params={"path"}))
+def model_resource(path: str) -> str:
+    p = Path(path)
+    if p.suffix.lower() not in MODEL_SUFFIXES or not p.is_file():
+        raise ResourceNotFoundError(f"No BSim model at {path}")
+    from bsim_mcp import server as S
+    return _json_or_missing(S.describe_model(str(p)), str(p))
+
+
+@mcp.resource("bsim://run/{+run_dir}", name="run", title="Simulering", mime_type="application/json",
+              description="Status og nøgletal for en kørsel (som get_simulation_status og summarize_results). "
+                          "run_dir: kørselsmappen, fx bsim://run/C:/Projekter/runs/Kontor_20261209-120000",
+              security=ResourceSecurity(exempt_params={"run_dir"}))
+def run_resource(run_dir: str) -> str:
+    d = Path(run_dir)
+    if not (d / "run.json").is_file():
+        raise ResourceNotFoundError(f"No run folder at {run_dir}")
+    from bsim_mcp import server as S
+    status = S.get_simulation_status(str(d))
+    out = {"status": status}
+    if status.get("status") == "OK":
+        out["summary"] = S.summarize_results(str(d))
+    return json.dumps(out, ensure_ascii=False, indent=1, default=str)

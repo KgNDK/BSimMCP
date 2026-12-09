@@ -203,3 +203,10 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - rumtyper pr. zone (zonenavnene læses fra den valgte model, fx `ThermalZone246=kon` → `ThermalZone246=kontor`)
   - klasser
 - Testet i begge protokolversioner (`tests/test_extras.py`).
+
+## v0.4 fase 4 – resources
+- Faste ressourcer:
+  - `bsim://guidelines`: markdown genereret fra `guidelines.py` med kilder
+  - `bsim://variables` og `bsim://weather`
+  - `bsim://docs/<navn>` for alle dokumenter i `docs/` og `docs/reference/` undtagen planer og udviklingslog
+- Skabeloner `bsim://model/{+path}` (som `describe_model`) og `bsim://run/{+run_dir}` (status og nøgletal). Stierne er fritaget for SDK'ets tjek af absolutte stier, men kun en eksisterende modelfil (.xml/.disxml/.bsimxml) eller en mappe med `run.json` læses; ellers `ResourceNotFoundError`. Completion af stierne virker også for skabelonerne.

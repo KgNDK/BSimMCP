@@ -68,3 +68,44 @@ def test_room_type_and_class_completion():
     assert complete("tjek", "rumtyper", "", {"model": "nope.xml"}) == []
     assert complete("tjek", "klasse", "s") == ["standard", "skaerpet", "standard+"]
     assert complete("tjek", "unknown", "x") == []
+
+
+def test_resources(tmp_path):
+    import json
+    import shutil
+    from mcp.types import ResourceTemplateReference
+    rd = tmp_path / "runs" / "Testroom_x"
+    rd.mkdir(parents=True)
+    shutil.copy2(Path(__file__).parent / "data" / "results_48h_Testroom.txt", rd / "Testroom_res.txt")
+    (rd / "run.json").write_text(json.dumps({"ok": True, "status": "OK", "exit_code": 0, "run_dir": str(rd)}),
+                                 encoding="utf-8")
+
+    async def f(c):
+        uris = {str(r.uri) for r in (await c.list_resources()).resources}
+        templates = {t.uri_template for t in (await c.list_resource_templates()).resource_templates}
+        g = (await c.read_resource("bsim://guidelines")).contents[0].text
+        doc = (await c.read_resource("bsim://docs/cli-contract")).contents[0].text
+        var = json.loads((await c.read_resource("bsim://variables")).contents[0].text)
+        model = json.loads((await c.read_resource("bsim://model/" + OFFICE.replace("\\", "/"))).contents[0].text)
+        run = json.loads((await c.read_resource("bsim://run/" + str(rd).replace("\\", "/"))).contents[0].text)
+        errors = []
+        for bad in ("bsim://model/C:/nope.xml", "bsim://model/" + str(rd / "Testroom_res.txt"), "bsim://run/C:/nope"):
+            try:
+                await c.read_resource(bad)
+            except Exception as e:  # noqa: BLE001
+                errors.append(str(e))
+        ref = ResourceTemplateReference(type="ref/resource", uri="bsim://model/{+path}")
+        comp = (await c.complete(ref, {"name": "path", "value": str(EXAMPLES / "Off")})).completion.values
+        return uris, templates, g, doc, var, model, run, errors, comp
+
+    uris, templates, g, doc, var, model, run, errors, comp = call(f)
+    assert {"bsim://guidelines", "bsim://variables", "bsim://weather", "bsim://docs/cli-contract",
+            "bsim://docs/reference/branchevejledning-skoler-tal"} <= uris
+    assert not any("plan-" in u or "progress" in u for u in uris)
+    assert templates == {"bsim://model/{+path}", "bsim://run/{+run_dir}"}
+    assert "| erhverv | standard | 22–26 | 21–26 | 21–24,5 |" in g and "s. 55 (PDF)" in g
+    assert "--resave" in doc and "zone" in var
+    assert model["ok"] and model["zones"][0]["id"] == "ThermalZone246"
+    assert run["status"]["status"] == "OK" and run["summary"]["period"]["hours"] == 48
+    assert len(errors) == 3 and all("No " in e for e in errors)
+    assert comp == [OFFICE]
