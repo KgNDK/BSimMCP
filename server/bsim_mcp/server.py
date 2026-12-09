@@ -1266,6 +1266,9 @@ def clean_runs(folder: str, what: str = "raw", older_than_days: float = 0, dry_r
         return _error(e)
 
 
+from bsim_mcp import extras as _extras  # noqa: E402,F401 - registers prompts, completions and resources
+
+
 def main() -> None:
     mcp.run()
 

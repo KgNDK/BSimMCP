@@ -238,6 +238,20 @@ flowchart LR
 
 </details>
 
+### Prompts (slash-kommandoer)
+
+Klar-til-brug-opgaver, der vises som slash-kommandoer i Claude Code: skriv `/` og fx `tjek`.
+Stier, zonenavne, rumtyper og klasser autoudfyldes.
+
+| Prompt | Gør |
+|---|---|
+| `simuler` | Beskriver modellen, simulerer den og viser nøgletal pr. zone |
+| `tjek` | Tjekker modellen mod branchevejledningen (rumtyper autoudfyldes ud fra modellens zoner) |
+| `rapport` | Laver en Word-rapport af en kørsel, evt. med en variation |
+| `sammenlign` | Sammenligner to modeller eller to kørsler |
+| `variation` | Opretter og kører en parametervariation og viser følsomheden |
+| `oprydning` | Viser pladsforbrug og rydder op efter accept |
+
 ### Skills
 
 | Skill | Bruges når du … |

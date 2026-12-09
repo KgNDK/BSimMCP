@@ -195,3 +195,11 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - MCP-versionerne af `run_simulation`, `run_variation` (nu med `wait_seconds`) og `find_value` er async: de sender progress, mens de venter, og hvis klienten annullerer kaldet, stoppes kørslen. Python-funktionerne er stadig synkrone.
 - **Fejl fundet og rettet:** På Windows fejler `os.replace`, når en anden tråd netop læser målfilen ("Access is denied"). En statuslæsning lige efter `run_variation` dræbte variationens arbejdstråd. `adapter/jsonfile.py` skriver og læser nu `run.json`, `variation.json` og `search.json` med genforsøg i op til 5 s.
 - Verificeret med Office2 med 600 tidsskridt pr. time (ca. 9 s pr. kørsel): stop af en kørsel og af en variation, fortsættelse, progress-beskeder og annullering af kaldet (BSimCLI stoppes, status CANCELLED).
+
+## v0.4 fase 3 – prompts og completions
+- `server/bsim_mcp/extras.py` (registreres, når `server.py` importeres): prompts `simuler`, `tjek`, `rapport`, `sammenlign`, `variation` og `oprydning` med danske titler og argumentbeskrivelser. Hver prompt skriver kun opgaven; værktøjerne gør arbejdet.
+- Completions:
+  - stier til modeller, kørsler og variationer (mapper med `run.json`/`variation.json` først)
+  - rumtyper pr. zone (zonenavnene læses fra den valgte model, fx `ThermalZone246=kon` → `ThermalZone246=kontor`)
+  - klasser
+- Testet i begge protokolversioner (`tests/test_extras.py`).
