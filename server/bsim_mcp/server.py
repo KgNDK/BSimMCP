@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import functools
+from typing import Annotated
 import json
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
@@ -12,7 +13,10 @@ import time
 
 import anyio
 import anyio.to_thread
+from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.resolve import Elicit, Resolve
+from pydantic import BaseModel, Field
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
@@ -1249,7 +1253,6 @@ def list_runs(folder: str) -> dict:
                                                    if len(rows) > 40 else {})}
 
 
-@tool("delete", "Ryd op i kørsler")
 def clean_runs(folder: str, what: str = "raw", older_than_days: float = 0, dry_run: bool = True) -> dict:
     """Free disk space in the plugin's own run, variation and search folders under folder. what:
     'raw' = BSim's binary logs (.g97/.s97; the plugin's tools read only the _res.txt result file,
@@ -1264,6 +1267,49 @@ def clean_runs(folder: str, what: str = "raw", older_than_days: float = 0, dry_r
         return {"ok": True, **H.clean(folder, what, older_than_days, dry_run)}
     except (H.HousekeepingError, OSError) as e:
         return _error(e)
+
+
+class ConfirmDelete(BaseModel):
+    slet: bool = Field(title="Slet", description="Ja: slet det viste. Nej: slet intet.")
+
+
+WHAT_DA = {"raw": "BSim's binære logfiler (.g97/.s97)", "stale": "forældede genkørsler",
+           "all": "hele kørsels-, variations- og søgemapper"}
+
+
+def _ask_clean(folder: str, what: str = "raw", older_than_days: float = 0, dry_run: bool = True,
+               ctx: Context | None = None):
+    """Before a real delete, show the user what goes and ask, when the client can ask."""
+    caps = ctx.client_capabilities if ctx is not None else None
+    if dry_run or caps is None or caps.elicitation is None:
+        return None
+    preview = clean_runs(folder, what, older_than_days, dry_run=True)
+    if not preview.get("ok") or not preview.get("would_delete"):
+        return None  # an error or nothing to delete: the tool reports it
+    lines = [f"Slet {preview['would_delete']} elementer ({preview['mb']} MB): {WHAT_DA.get(what, what)} i {folder}?"]
+    lines += [f"  {Path(f['path']).name}: {f['entries']}" for f in preview["from"][:10]]
+    if len(preview["from"]) > 10:
+        lines.append(f"  ... og {len(preview['from']) - 10} mapper mere")
+    return Elicit("\n".join(lines), ConfirmDelete)
+
+
+async def _clean_runs_mcp(folder: str, what: str = "raw", older_than_days: float = 0, dry_run: bool = True,
+                          answer: Annotated[ElicitationResult[ConfirmDelete], Resolve(_ask_clean)] = None
+                          ) -> dict:
+    # not asked (preview, nothing to delete, or a client that cannot ask): None, or accepted without data
+    asked = answer is not None and not (isinstance(answer, AcceptedElicitation) and answer.data is None)
+    if asked and not (isinstance(answer, AcceptedElicitation) and answer.data.slet):
+        return {"ok": True, "deleted": 0, "dry_run": False, "note": "the user said no; nothing was deleted"}
+    out = await anyio.to_thread.run_sync(lambda: clean_runs(folder, what, older_than_days, dry_run))
+    if asked and out.get("ok"):
+        out["confirmed_by_user"] = True
+    return out
+
+
+_clean_runs_mcp.__doc__ = clean_runs.__doc__ + (
+    " If the client supports elicitation, dry_run=False itself shows the user what will be deleted and"
+    " asks; a no deletes nothing.")
+tool("delete", "Ryd op i kørsler", name="clean_runs")(_clean_runs_mcp)
 
 
 from bsim_mcp import extras as _extras  # noqa: E402,F401 - registers prompts, completions and resources

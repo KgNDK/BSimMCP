@@ -210,3 +210,11 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - `bsim://variables` og `bsim://weather`
   - `bsim://docs/<navn>` for alle dokumenter i `docs/` og `docs/reference/` undtagen planer og udviklingslog
 - Skabeloner `bsim://model/{+path}` (som `describe_model`) og `bsim://run/{+run_dir}` (status og nøgletal). Stierne er fritaget for SDK'ets tjek af absolutte stier, men kun en eksisterende modelfil (.xml/.disxml/.bsimxml) eller en mappe med `run.json` læses; ellers `ResourceNotFoundError`. Completion af stierne virker også for skabelonerne.
+
+## v0.4 fase 5 – bekræftelse før sletning (elicitation)
+- MCP-versionen af `clean_runs` har en resolver-parameter (`Annotated[ElicitationResult[ConfirmDelete], Resolve(_ask_clean)]`). Ved `dry_run=False` laver den selv en prøvevisning og spørger brugeren, før der slettes: "Slet N elementer (X MB) …?" med op til 10 mapper. Et nej, afvis eller annuller sletter intet og giver `deleted: 0`. Et ja giver `confirmed_by_user: true`.
+- Der spørges ikke ved en prøvevisning, når der intet er at slette, eller når klienten ikke kan spørge. I det sidste tilfælde gælder reglen fra v0.3: prøvevisning først.
+- **SDK-detaljer, fundet ved test:**
+  - `ElicitationResult[T] | None` genkendes ikke som union, så et nej bliver en værktøjsfejl. Annotationen skal være `ElicitationResult[T]` uden `| None`.
+  - Når resolveren returnerer `None`, får værktøjet `AcceptedElicitation(data=None)`.
+- Testet i begge protokolversioner (`tests/test_housekeeping.py`).

@@ -115,3 +115,56 @@ def test_refusals(project, tmp_path):
     assert not server.clean_runs(str(root), older_than_days=-1)["ok"]
     assert not server.list_runs(str(root / "nope"))["ok"]
     assert "drive root" in server.clean_runs(Path(tmp_path).anchor)["error"]
+
+
+# ---- clean_runs over MCP: the server asks the user itself (elicitation) ----
+
+def _mcp_clean(root, answer=None, mode="auto", **args):
+    import anyio
+    from mcp.client import Client
+    from mcp.types import ElicitResult
+    asked = []
+
+    async def cb(context, params):
+        asked.append(params.message)
+        return answer
+
+    async def main():
+        kw = {"elicitation_callback": cb} if answer is not None else {}
+        async with Client(server.mcp, mode=mode, **kw) as c:
+            r = await c.call_tool("clean_runs", {"folder": str(root), **args})
+            assert not r.is_error, r
+            return json.loads(r.content[0].text), asked
+    return anyio.run(main)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_clean_asks_and_a_no_deletes_nothing(project, mode):
+    from mcp.types import ElicitResult
+    root, _ = project
+    before = files(root)
+    for answer in (ElicitResult(action="decline"), ElicitResult(action="accept", content={"slet": False}),
+                   ElicitResult(action="cancel")):
+        r, asked = _mcp_clean(root, answer, mode, dry_run=False)
+        assert r["deleted"] == 0, r
+        assert len(asked) == 1 and "Slet 8 elementer" in asked[0] and "m_1: 2" in asked[0]
+    assert files(root) == before
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_clean_asks_and_a_yes_deletes(project, mode):
+    from mcp.types import ElicitResult
+    root, _ = project
+    r, asked = _mcp_clean(root, ElicitResult(action="accept", content={"slet": True}), mode, dry_run=False)
+    assert r["deleted"] == 8 and r["confirmed_by_user"]
+    assert len(asked) == 1
+    assert not any(f.endswith((".g97", ".s97")) for f in files(root) if not f.startswith("other/"))
+
+
+def test_clean_without_elicitation_or_on_dry_run_does_not_ask(project):
+    from mcp.types import ElicitResult
+    root, _ = project
+    r, asked = _mcp_clean(root, ElicitResult(action="decline"), dry_run=True)  # a preview is never asked about
+    assert asked == [] and r["would_delete"] == 8
+    r, _ = _mcp_clean(root, None, dry_run=False)  # client cannot ask: today's rule (preview first) applies
+    assert r["deleted"] == 8 and "confirmed_by_user" not in r

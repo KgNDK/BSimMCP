@@ -114,7 +114,8 @@ en kørsel, stoppes kørslen også.
 Kørsler og især variationer fylder (en variation med 80 modeller og genkørsler kan fylde
 flere hundrede MB). `list_runs(mappe)` viser, hvad der ligger. `clean_runs(mappe, what=...)` kører
 altid først som prøve (`dry_run=true`): vis brugeren antal og MB, og slet kun (`dry_run=false`)
-efter et klart ja.
+efter et klart ja. Kan klienten spørge brugeren direkte, viser `clean_runs` selv listen og spørger,
+før den sletter. Et nej sletter intet (svaret har da `deleted: 0`).
 
 - `raw`: BSim's binære logfiler (.g97/.s97). Pluginets værktøjer bruger dem ikke, men BSim's GUI
   skal bruge dem for at vise resultaterne.
