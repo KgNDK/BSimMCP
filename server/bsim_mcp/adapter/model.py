@@ -105,6 +105,9 @@ class Model:
         try:
             self.tree = etree.fromstring(raw, parser).getroottree()
         except etree.XMLSyntaxError as e:
+            if raw.lstrip().startswith(b"ISO-10303-21"):
+                raise ModelError(f"{path} is in BSim's STEP text format (.dis), which is not supported; "
+                                 "save the model from BSim as .xml, .disxml or .bsimxml") from e
             raise ModelError(f"{path}: not readable as XML: {e}") from e
         self.root = self.tree.getroot()
         if self.root.tag != "DIS2":

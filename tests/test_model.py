@@ -119,6 +119,23 @@ def test_next_version_path(tmp_path):
     assert next_version_path(src, tmp_path / "work") == tmp_path / "work" / "model__v2.xml"
 
 
+@pytest.mark.parametrize("suffix", [".xml", ".disxml", ".bsimxml"])
+def test_all_xml_extensions_are_read(tmp_path, suffix):
+    p = tmp_path / f"Office2{suffix}"
+    p.write_bytes(OFFICE.read_bytes())
+    m = Model.load(p)
+    assert [z.id for z in m.zones()] == ["ThermalZone246"]
+    out = m.save_as(tmp_path / f"Office2__v2{suffix}")
+    assert out.read_bytes() == OFFICE.read_bytes()
+
+
+def test_step_text_format_gives_clear_error(tmp_path):
+    p = tmp_path / "old.dis"
+    p.write_text("ISO-10303-21;\nHEADER;\nENDSEC;\n")
+    with pytest.raises(ModelError, match=r"STEP text format \(\.dis\)"):
+        Model.load(p)
+
+
 def test_not_a_bsim_model(tmp_path):
     p = tmp_path / "x.xml"
     p.write_text("<root/>")

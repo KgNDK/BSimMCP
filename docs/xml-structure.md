@@ -1,4 +1,6 @@
-# BSim-modellens XML-struktur (STEP-XML, `.disxml`/`.bsimxml`)
+# BSim-modellens XML-struktur (STEP-XML, `.xml`/`.disxml`/`.bsimxml`)
+
+BSim kan gemme modeller som `.xml`, `.disxml` eller `.bsimxml`. Indholdet er det samme STEP-XML i alle tre tilfælde, og pluginnet ser ikke på endelsen. Det gamle STEP-tekstformat `.dis` understøttes ikke og giver en fejlbesked om at gemme som XML.
 
 Status: godkendt ved CHECKPOINT 1 (2026-12-09). Kilde: analyse af `examples/Office2.disxml` og `examples/Testroom.disxml`. Begge er skrevet af BSim 7.23. Der ligger intet XSD-skema i repoet. Bitbetydningerne i `options` kommer fra `DISMDL/DIS2.h` og filformatmarkøren fra `Step/FileVersion.h` i BSim-repoet, som kun blev læst.
 
