@@ -198,6 +198,8 @@ class Run:
     notes: list[str] = field(default_factory=list)
     result: RunResult | None = None
     thread: threading.Thread | None = None
+    group: str | None = None  # the variation or search folder the run belongs to
+    cancelled: bool = False
 
     @property
     def elapsed(self) -> float:
@@ -206,6 +208,45 @@ class Run:
 
 _RUNS: dict[Path, Run] = {}
 _RUNS_LOCK = threading.Lock()
+_STOPPED_GROUPS: set[str] = set()
+
+
+class Cancelled(RuntimeError):
+    """A run was not started because its variation or search has been stopped."""
+
+
+def cancel(run_dir: str | Path) -> bool:
+    """Stop a running BSimCLI process; its run.json gets status CANCELLED. False if not running."""
+    with _RUNS_LOCK:
+        run = _RUNS.get(Path(run_dir).resolve())
+    if run is None or run.result is not None:
+        return False
+    run.cancelled = True
+    try:
+        run.proc.kill()
+    except OSError:
+        pass
+    return True
+
+
+def stop_group(group: str | Path) -> int:
+    """Stop every running run of a variation or search folder and refuse new ones in it until
+    release_group. Returns how many processes were stopped."""
+    key = str(Path(group).resolve())
+    with _RUNS_LOCK:
+        _STOPPED_GROUPS.add(key)
+        runs = [r for r in _RUNS.values() if r.group == key and r.result is None]
+    return sum(cancel(r.run_dir) for r in runs)
+
+
+def release_group(group: str | Path) -> None:
+    with _RUNS_LOCK:
+        _STOPPED_GROUPS.discard(str(Path(group).resolve()))
+
+
+def group_stopped(group: str | Path) -> bool:
+    with _RUNS_LOCK:
+        return str(Path(group).resolve()) in _STOPPED_GROUPS
 
 
 def _free_params_name(model: Model, base: str = "MCP_results") -> str:
@@ -219,7 +260,7 @@ def _free_params_name(model: Model, base: str = "MCP_results") -> str:
 def start(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
           options: int | None = None, variables: list[str] | None = None,
           timeout: float = DEFAULT_TIMEOUT_S, cli: Path | None = None,
-          database_from: Path | None = None, own_database: bool = False) -> Run:
+          database_from: Path | None = None, own_database: bool = False, group: str | Path | None = None) -> Run:
     """Copy the model into a fresh run folder and start BSimCLI on the copy, without waiting.
 
     database_from: resolve the database as if the model were at this path (a variation's models
@@ -231,6 +272,9 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
     after `timeout` seconds) the outcome is written to <run_dir>/run.json.
     """
     source_model = Path(source_model).resolve()
+    group = str(Path(group).resolve()) if group is not None else None
+    if group is not None and group_stopped(group):
+        raise Cancelled("stopped before this run started")
     cli = cli or find_cli()
     model = Model.load(source_model)
     notes: list[str] = []
@@ -267,7 +311,7 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
 
     proc = subprocess.Popen(args, cwd=run_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             text=True, encoding="cp1252", errors="replace")
-    run = Run(run_dir, source_model, copy, results, log, proc, time.monotonic(), timeout, notes=notes)
+    run = Run(run_dir, source_model, copy, results, log, proc, time.monotonic(), timeout, notes=notes, group=group)
     _write_status(run_dir, {"status": "RUNNING", "source_model": str(source_model), "run_dir": str(run_dir),
                             "started_at": datetime.now().isoformat(timespec="seconds")})
     with _RUNS_LOCK:
@@ -280,7 +324,12 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
 def _watch(run: Run) -> None:
     try:
         _, stderr = run.proc.communicate(timeout=run.timeout)
-        result = interpret(run.proc.returncode, stderr, run.elapsed, run.run_dir, run.model, run.results, run.log)
+        if run.cancelled:
+            result = RunResult(False, run.proc.returncode, "CANCELLED", "stopped on request", run.elapsed,
+                               run.run_dir, run.model, None, run.log, _outputs(run.run_dir, run.model))
+        else:
+            result = interpret(run.proc.returncode, stderr, run.elapsed, run.run_dir, run.model, run.results,
+                               run.log)
     except subprocess.TimeoutExpired:
         run.proc.kill()
         run.proc.communicate()
@@ -308,7 +357,8 @@ def status(run_dir: str | Path) -> dict:
     f = run_dir / STATUS_FILE
     if not f.is_file():
         raise FileNotFoundError(f"{run_dir} is not a run folder (no {STATUS_FILE})")
-    data = json.loads(f.read_text(encoding="utf-8"))
+    from bsim_mcp.adapter import jsonfile
+    data = jsonfile.read(f)
     if data.get("status") == "RUNNING":
         # Started by an earlier server process that is gone: nobody is watching this run any more.
         data["status"] = "INTERRUPTED"
@@ -317,9 +367,8 @@ def status(run_dir: str | Path) -> dict:
 
 
 def _write_status(run_dir: Path, data: dict) -> None:
-    tmp = run_dir / (STATUS_FILE + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(run_dir / STATUS_FILE)
+    from bsim_mcp.adapter import jsonfile
+    jsonfile.write(run_dir / STATUS_FILE, data)
 
 
 def simulate(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,

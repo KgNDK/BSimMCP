@@ -118,9 +118,8 @@ def create(source: str | Path, xpath: str | list[str], low: float, high: float, 
 
 
 def save(sdir: Path, spec: dict) -> None:
-    tmp = sdir / (SEARCH_FILE + ".tmp")
-    tmp.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(sdir / SEARCH_FILE)
+    from bsim_mcp.adapter import jsonfile
+    jsonfile.write(sdir / SEARCH_FILE, spec)
 
 
 def load(sdir: str | Path) -> tuple[Path, dict]:
@@ -130,7 +129,8 @@ def load(sdir: str | Path) -> tuple[Path, dict]:
     f = sdir / SEARCH_FILE
     if not f.exists():
         raise SearchError(f"{sdir} is not a search folder (no {SEARCH_FILE})")
-    return sdir, json.loads(f.read_text(encoding="utf-8"))
+    from bsim_mcp.adapter import jsonfile
+    return sdir, jsonfile.read(f)
 
 
 def _evaluate_run(run_dir: Path, constraints: list[dict], pred) -> dict:
@@ -160,7 +160,7 @@ def _one(sdir: Path, spec: dict, x: float, base: Model, raw: bytes, base_issues:
     if not target.exists():
         pv.write_variant(src, raw, base, base_issues, [(xp, pv.fmt(x)) for xp in spec["xpaths"]], target, name)
     res, attempts = pv._simulate(target, sdir / "runs", variables=_variables(spec["constraints"]),
-                                 database_from=src)
+                                 database_from=src, group=sdir)
     e = {"value": x, "model": str(target.relative_to(sdir)), "run_dir": str(res.run_dir.relative_to(sdir)),
          "ok": res.ok, "seconds": round(res.seconds, 1)}
     if attempts > 1:
@@ -225,6 +225,7 @@ def run(sdir: str | Path, workers: int = 4, wait: bool = False) -> None:
     base = Model(src, raw)
     base_issues = {json.dumps(i, sort_keys=True) for i in base.validate()}
     spec["time_desc"] = tdesc
+    cli.release_group(sdir)
 
     def job() -> None:
         from concurrent.futures import ThreadPoolExecutor
@@ -236,6 +237,8 @@ def run(sdir: str | Path, workers: int = 4, wait: bool = False) -> None:
                 pts, result = _next_points(spec, workers)
                 if result is not None:
                     break
+                if cli.group_stopped(sdir):
+                    raise cli.Cancelled("stopped on request")
                 with ThreadPoolExecutor(max_workers=workers) as ex:
                     new = list(ex.map(lambda x: _one(sdir, spec, x, base, raw, base_issues, pred), pts))
                 for e in new:
@@ -244,6 +247,8 @@ def run(sdir: str | Path, workers: int = 4, wait: bool = False) -> None:
                     spec["evaluations"] += new
                     spec["rounds"] = rnd
                     save(sdir, spec)
+                if cli.group_stopped(sdir):
+                    raise cli.Cancelled("stopped on request")
                 failed = [e for e in new if not e["ok"]]
                 if failed:
                     result = {"found": False, "why": f"{len(failed)} simulation(s) failed: {failed[0]['error']}"}
@@ -255,6 +260,8 @@ def run(sdir: str | Path, workers: int = 4, wait: bool = False) -> None:
                 result["model"] = best["model"]
                 result["results"] = best["results"]
             state = "done"
+        except cli.Cancelled:
+            result, state = {"found": False, "why": "stopped on request"}, "cancelled"
         except Exception as e:  # noqa: BLE001 - report in the search file
             result, state = {"found": False, "why": f"error: {e}"[:300]}, "error"
         with _LOCK:

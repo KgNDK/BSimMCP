@@ -8,7 +8,11 @@ import functools
 import json
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
-from mcp.server.mcpserver import MCPServer
+import time
+
+import anyio
+import anyio.to_thread
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
@@ -49,6 +53,7 @@ KIND_ANNOTATIONS = {
     "write": dict(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     "run": dict(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     "delete": dict(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
+    "stop": dict(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 }
 TOOL_KINDS: dict[str, str] = {}
 
@@ -245,7 +250,6 @@ RUN_WAIT_S = 50  # answer within the tool call if the run finishes this fast, el
 DEFAULT_RUNS_SUBDIR = "runs"
 
 
-@tool("run", "Simulér model")
 def run_simulation(path: str, params: str | None = None, options: int | None = None,
                    variables: list[str] | None = None, runs_dir: str | None = None,
                    timeout_minutes: float = 60) -> dict:
@@ -262,17 +266,58 @@ def run_simulation(path: str, params: str | None = None, options: int | None = N
     background and status RUNNING is returned: poll get_simulation_status(run_dir).
     Afterwards use summarize_results(run_dir) for key figures."""
     try:
-        source = Path(path).expanduser()
-        root = Path(runs_dir).expanduser() if runs_dir else source.resolve().parent / DEFAULT_RUNS_SUBDIR
-        run = cli.start(source, root, params=params, options=options, variables=variables,
-                        timeout=timeout_minutes * 60)
+        run = _start_run(path, params, options, variables, runs_dir, timeout_minutes)
     except (cli.BSimCliNotConfigured, ModelError, ValueError, OSError) as e:
         return _error(e)
-    result = cli.wait(run, RUN_WAIT_S)
-    if result is None:
+    cli.wait(run, RUN_WAIT_S)
+    return _run_reply(run)
+
+
+def _start_run(path, params, options, variables, runs_dir, timeout_minutes) -> cli.Run:
+    source = Path(path).expanduser()
+    root = Path(runs_dir).expanduser() if runs_dir else source.resolve().parent / DEFAULT_RUNS_SUBDIR
+    return cli.start(source, root, params=params, options=options, variables=variables,
+                     timeout=timeout_minutes * 60)
+
+
+def _run_reply(run: cli.Run) -> dict:
+    if run.result is None:
         return {"ok": True, "status": "RUNNING", "run_dir": str(run.run_dir), "seconds": round(run.elapsed, 1),
-                "next": "call get_simulation_status(run_dir) until it is no longer RUNNING"}
-    return _run_answer(result.as_dict())
+                "next": "call get_simulation_status(run_dir) until it is no longer RUNNING; stop(run_dir) stops it"}
+    return _run_answer(run.result.as_dict())
+
+
+async def _progress(ctx: Context | None, done: float, total: float | None, message: str) -> None:
+    """Progress to the client, when it asked for it (a progress token); never fails the call."""
+    if ctx is None:
+        return
+    try:
+        await ctx.report_progress(done, total, message)
+    except Exception:  # noqa: BLE001 - progress is a courtesy
+        pass
+
+
+async def _run_simulation_mcp(path: str, params: str | None = None, options: int | None = None,
+                              variables: list[str] | None = None, runs_dir: str | None = None,
+                              timeout_minutes: float = 60, ctx: Context | None = None) -> dict:
+    try:
+        run = await anyio.to_thread.run_sync(
+            lambda: _start_run(path, params, options, variables, runs_dir, timeout_minutes))
+    except (cli.BSimCliNotConfigured, ModelError, ValueError, OSError) as e:
+        return _error(e)
+    try:
+        while run.result is None and run.elapsed < RUN_WAIT_S:
+            await _progress(ctx, round(run.elapsed), None, f"BSimCLI simulerer ({run.elapsed:.0f} s)")
+            await anyio.sleep(0.5)
+    except anyio.get_cancelled_exc_class():
+        cli.cancel(run.run_dir)  # the client cancelled the call: stop BSimCLI too
+        raise
+    return _run_reply(run)
+
+
+_run_simulation_mcp.__doc__ = run_simulation.__doc__ + (
+    " Sends progress while it waits; cancelling the call stops the simulation.")
+tool("run", "Simulér model", name="run_simulation")(_run_simulation_mcp)
 
 
 @tool("read", "Status for simulering", errors=False)
@@ -891,22 +936,66 @@ def create_variation(path: str, parameters: list[dict], samples: int = 20, sampl
             "next": "run_variation(dir, models='0-3') to test a few first, then run_variation(dir) for the rest"}
 
 
-@tool("run", "Kør parametervariation")
 def run_variation(variation_dir: str, models: str | None = None, workers: int = 4,
                   variables: list[str] | None = None, params: str | None = None, keep_raw: bool = False,
-                  timeout_minutes: float = 60, rerun: bool = False) -> dict:
+                  timeout_minutes: float = 60, rerun: bool = False, wait_seconds: float = 0) -> dict:
     """Simulate the models of a variation with BSimCLI, several at a time (workers, 1-16; one per CPU
     core is a good maximum). Runs in the background: returns at once; follow with
     get_variation_status. models: e.g. '0-3' or '1-100, 150' (default: all not yet OK); models that
     ran OK are skipped unless rerun=True. variables/params as in run_simulation (an empty result list
     in the model gets the default variables). The large .g97/.s97 files are deleted after an OK run
-    unless keep_raw=True."""
+    unless keep_raw=True. wait_seconds: wait up to this long (max 3000) and return the status.
+    stop(dir) stops it; models not yet simulated then get status CANCELLED, and run_variation
+    later continues with them."""
     try:
         r = pv.run(variation_dir, models, workers, variables, params, keep_raw, timeout_minutes * 60, rerun)
     except (pv.VariationError, cli.BSimCliNotConfigured, OSError) as e:
         return _error(e)
-    return {"ok": True, "dir": str(r["dir"]), "queued": r["queued"], "workers": r["workers"],
-            "next": "get_variation_status(dir) until running is false, then variation_results(dir)"}
+    if wait_seconds > 0:
+        t = pv._JOBS.get(str(Path(r["dir"]).resolve()))
+        if t is not None:
+            t.join(min(wait_seconds, 3000))
+    return _variation_reply(r)
+
+
+def _variation_reply(r: dict) -> dict:
+    out = {"ok": True, "dir": str(r["dir"]), "queued": r["queued"], "workers": r["workers"]}
+    st = pv.status(r["dir"])
+    out.update({k: st[k] for k in ("running", "counts") if k in st})
+    out["next"] = ("get_variation_status(dir) until running is false, then variation_results(dir)" if st["running"]
+                   else "variation_results(dir)")
+    return out
+
+
+def _variation_done(vdir: Path, queued: int) -> int:
+    counts = pv.status(vdir)["counts"]
+    return max(0, queued - counts.get("QUEUED", 0) - counts.get("RUNNING", 0))
+
+
+async def _run_variation_mcp(variation_dir: str, models: str | None = None, workers: int = 4,
+                             variables: list[str] | None = None, params: str | None = None,
+                             keep_raw: bool = False, timeout_minutes: float = 60, rerun: bool = False,
+                             wait_seconds: float = 0, ctx: Context | None = None) -> dict:
+    try:
+        r = await anyio.to_thread.run_sync(
+            lambda: pv.run(variation_dir, models, workers, variables, params, keep_raw, timeout_minutes * 60, rerun))
+    except (pv.VariationError, cli.BSimCliNotConfigured, OSError) as e:
+        return _error(e)
+    vdir, end = Path(r["dir"]), time.monotonic() + min(max(wait_seconds, 0), 3000)
+    try:
+        while pv.is_running(vdir) and time.monotonic() < end:
+            done = await anyio.to_thread.run_sync(lambda: _variation_done(vdir, r["queued"]))
+            await _progress(ctx, done, r["queued"], f"{done} af {r['queued']} modeller simuleret")
+            await anyio.sleep(1)
+    except anyio.get_cancelled_exc_class():
+        cli.stop_group(vdir)  # the client cancelled while waiting: stop the variation
+        raise
+    return _variation_reply(r)
+
+
+_run_variation_mcp.__doc__ = run_variation.__doc__ + (
+    " While it waits it sends progress (models done of queued); cancelling the call stops the variation.")
+tool("run", "Kør parametervariation", name="run_variation")(_run_variation_mcp)
 
 
 @tool("read", "Status for variation")
@@ -982,7 +1071,6 @@ def variation_pcp(variation_dir: str, metrics: list[dict] | None = None, time: s
 
 # ---- goal seeking and trade-offs ---------------------------------------------------------------------
 
-@tool("run", "Målsøgning")
 def find_value(path: str, xpath: str | list[str], low: float, high: float, requirements: list[dict],
                prefer: str = "low", step: float | None = None, time: str | dict = "all", workers: int = 4,
                wait_seconds: float = 300, output_dir: str | None = None) -> dict:
@@ -1007,6 +1095,36 @@ def find_value(path: str, xpath: str | list[str], low: float, high: float, requi
         return {"ok": True, **gs.summary(sdir)}
     except (gs.SearchError, pv.VariationError, ModelError, cli.BSimCliNotConfigured, OSError) as e:
         return _error(e)
+
+
+async def _find_value_mcp(path: str, xpath: str | list[str], low: float, high: float, requirements: list[dict],
+                          prefer: str = "low", step: float | None = None, time: str | dict = "all",
+                          workers: int = 4, wait_seconds: float = 300, output_dir: str | None = None,
+                          ctx: Context | None = None) -> dict:
+    from bsim_mcp.adapter import goalseek as gs
+    import time as _time
+    try:
+        sdir = await anyio.to_thread.run_sync(
+            lambda: gs.create(path, xpath, low, high, requirements, time, prefer, step, output_dir))
+        await anyio.to_thread.run_sync(lambda: gs.run(sdir, workers))
+    except (gs.SearchError, pv.VariationError, ModelError, cli.BSimCliNotConfigured, OSError) as e:
+        return _error(e)
+    end, key = _time.monotonic() + min(max(wait_seconds, 0), 3000), str(Path(sdir).resolve())
+    try:
+        while gs._JOBS.get(key) is not None and gs._JOBS[key].is_alive() and _time.monotonic() < end:
+            s = await anyio.to_thread.run_sync(lambda: gs.summary(sdir))
+            await _progress(ctx, s["rounds"], gs.MAX_ROUNDS,
+                            f"runde {s['rounds']}, {s['simulations']} simuleringer")
+            await anyio.sleep(1)
+    except anyio.get_cancelled_exc_class():
+        cli.stop_group(sdir)  # the client cancelled while waiting: stop the search
+        raise
+    return {"ok": True, **gs.summary(sdir)}
+
+
+_find_value_mcp.__doc__ = find_value.__doc__ + (
+    " While it waits it sends progress (rounds); cancelling the call stops the search; stop(dir) too.")
+tool("run", "Målsøgning", name="find_value")(_find_value_mcp)
 
 
 @tool("read", "Status for målsøgning")
@@ -1073,6 +1191,44 @@ def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: 
         return report.build(run_dir, room_types, klasse, variation_dir, title, output_path)
     except (report.ReportError, ModelError, ResultsError, OSError) as e:
         return _error(e)
+
+
+# ---- stop ---------------------------------------------------------------------------------------
+
+@tool("stop", "Stop kørsel")
+def stop(folder: str) -> dict:
+    """Stop a running simulation, parameter variation or find_value search, given its folder
+    (run_dir, variation dir or search dir). BSimCLI processes are ended. A stopped simulation
+    gets status CANCELLED; in a variation the models not yet simulated get CANCELLED and
+    run_variation continues with them later; a search gets state 'cancelled'. Finished work is
+    kept. Only runs started by this server process can be stopped."""
+    from bsim_mcp.adapter import goalseek as gs
+    from bsim_mcp.adapter import housekeeping as H
+    d = Path(folder).expanduser().resolve()
+    m = H._marker(d) if d.is_dir() else None
+    kind = m[0] if m else ("run" if (d / cli.STATUS_FILE).is_file() else None)
+    if kind is None:
+        return _error(ValueError(f"{d} is not a run, variation or search folder of this plugin"))
+    if kind == "run":
+        stopped = cli.cancel(d)
+        if stopped:
+            cli.wait(cli._RUNS[d], 10)
+        out = {"ok": True, "kind": kind, "stopped": stopped, "status": cli.status(d).get("status")}
+    else:
+        jobs = pv._JOBS if kind == "variation" else gs._JOBS
+        job = jobs.get(str(d))
+        running = job is not None and job.is_alive()
+        n = cli.stop_group(d)
+        if running:
+            job.join(30)
+        out = {"ok": True, "kind": kind, "stopped": running, "simulations_stopped": n}
+        if kind == "variation":
+            out["counts"] = pv.status(d)["counts"]
+        else:
+            out["state"] = gs.summary(d)["state"]
+    if not out["stopped"]:
+        out["note"] = "it was not running in this server (finished, or started by another session)"
+    return out
 
 
 # ---- housekeeping ----------------------------------------------------------------------------------

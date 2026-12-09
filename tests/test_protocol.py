@@ -38,7 +38,8 @@ def test_every_tool_has_title_and_annotations():
         a, kind = t.annotations, server.TOOL_KINDS[t.name]
         assert t.title and a.title == t.title, t.name
         assert a.read_only_hint is (kind == "read"), t.name
-        assert a.destructive_hint is (kind == "delete"), t.name
+        assert a.destructive_hint is (kind in ("delete", "stop")), t.name
+        assert "ctx" not in t.input_schema.get("properties", {}), t.name
         assert a.open_world_hint is False, t.name
         json.dumps(t.input_schema)  # serialisable
         assert t.description and len(t.description) > 40, t.name

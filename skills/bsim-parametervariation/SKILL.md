@@ -53,7 +53,9 @@ Detaljer og kilder står i `docs/parameter-variation.md`.
    allerede er OK, springes over.
 6. **Mens det kører:** `get_variation_status` viser antal pr. status og et estimat over resterende
    minutter. Spørg ikke hvert sekund. Én kørsel af en lille model tager få sekunder, en stor model
-   minutter.
+   minutter. `run_variation(..., wait_seconds=600)` venter selv og viser fremdrift undervejs.
+   Er variationen sat forkert op, så stop den med `stop(dir)`. De færdige modeller bevares, og
+   resten får status CANCELLED, så `run_variation(dir)` senere kan fortsætte.
 7. **Resultater:** Kør `variation_results(dir, metrics, time)`. Spørg om tidsfilter, hvis det er
    relevant:
    - `"all"` er alle timer.

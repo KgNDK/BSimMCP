@@ -363,9 +363,8 @@ def write_variant(src_path: Path, raw: bytes, base: Model, base_issues: set[str]
 
 
 def save_spec(vdir: Path, spec: dict) -> None:
-    tmp = vdir / (SPEC_FILE + ".tmp")
-    tmp.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(vdir / SPEC_FILE)
+    from bsim_mcp.adapter import jsonfile
+    jsonfile.write(vdir / SPEC_FILE, spec)
 
 
 def load_spec(vdir: str | Path) -> tuple[Path, dict]:
@@ -375,7 +374,8 @@ def load_spec(vdir: str | Path) -> tuple[Path, dict]:
     f = vdir / SPEC_FILE
     if not f.exists():
         raise VariationError(f"{vdir} is not a variation folder (no {SPEC_FILE})")
-    return vdir, json.loads(f.read_text(encoding="utf-8"))
+    from bsim_mcp.adapter import jsonfile
+    return vdir, jsonfile.read(f)
 
 
 def write_input_matrix(vdir: Path, spec: dict) -> Path:
@@ -441,7 +441,7 @@ def _simulate(model: Path, runs_root: Path, **kw):
                     r.proc.kill()
                     res = cli.wait(r)
                     break
-        if not hung and res.status != "NAN_RESULTS":
+        if not hung and res.status != "NAN_RESULTS" or res.status == "CANCELLED":
             return res, attempt
         if attempt < ATTEMPTS:
             shutil.rmtree(r.run_dir, ignore_errors=True)
@@ -493,6 +493,7 @@ def run(vdir: str | Path, models: str | list | None = None, workers: int = 4, va
     if not rerun:
         chosen = [m for m in chosen if spec["runs"].get(m["id"], {}).get("status") != "OK"]
     cli.find_cli()  # fail early when BSimCLI is not configured
+    cli.release_group(vdir)
     with _LOCK:
         for m in chosen:
             spec["runs"][m["id"]] = {"status": "QUEUED"}
@@ -502,12 +503,18 @@ def run(vdir: str | Path, models: str | list | None = None, workers: int = 4, va
         save_spec(vdir, spec)
 
     def one(m: dict) -> None:
+        if cli.group_stopped(vdir):
+            with _LOCK:
+                spec["runs"][m["id"]] = {"status": "CANCELLED", "ok": False, "error": "the variation was stopped"}
+                save_spec(vdir, spec)
+            return
         with _LOCK:
             spec["runs"][m["id"]] = {"status": "RUNNING", "since": time.time()}
             save_spec(vdir, spec)
         try:
             res, attempts = _simulate(vdir / "models" / m["file"], vdir / "runs", params=params,
-                                      variables=variables, timeout=timeout, database_from=Path(spec["source"]))
+                                      variables=variables, timeout=timeout, database_from=Path(spec["source"]),
+                                      group=vdir)
             entry = {"status": res.status, "ok": res.ok, "seconds": round(res.seconds, 1),
                      "run_dir": str(res.run_dir.relative_to(vdir))}
             if attempts > 1:
@@ -518,6 +525,8 @@ def run(vdir: str | Path, models: str | list | None = None, workers: int = 4, va
                 for f in res.run_dir.iterdir():
                     if f.suffix.lower() in RAW_SUFFIXES:
                         f.unlink(missing_ok=True)
+        except cli.Cancelled:
+            entry = {"status": "CANCELLED", "ok": False, "error": "the variation was stopped"}
         except Exception as e:  # noqa: BLE001 - one model must not stop the batch
             entry = {"status": "ERROR", "ok": False, "error": str(e)[:300]}
         with _LOCK:

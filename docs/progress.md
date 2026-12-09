@@ -188,3 +188,10 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - `tool(kind, title)` i `server.py` registrerer alle 37 værktøjer med dansk titel og annotations ud fra typen read/write/run/delete. Python-funktionerne returnerer stadig `{"ok": ...}`; kun MCP-laget rejser `ToolError` (isError). `get_simulation_status` er undtaget: en fejlet kørsel er et svar.
 - Serveren melder titel, version (fra pakken), hjemmeside og instruktioner til klienter uden skills.
 - `tests/test_protocol.py`: in-memory-klient i protokol 2026-07-28 og 2025-11-25 samt en rigtig stdio-proces.
+
+## v0.4 fase 2 – stop og fremdrift
+- `cli.cancel`, `cli.stop_group`/`release_group`: en kørsel kan stoppes (status CANCELLED), og en variation eller søgning kan stoppes som gruppe. Kørende BSimCLI dræbes, nye starter ikke. I en variation får de resterende modeller status CANCELLED og kan fortsættes med `run_variation`. En søgning får tilstanden `cancelled`.
+- Nyt værktøj `stop(folder)` (type "stop": destruktiv, idempotent).
+- MCP-versionerne af `run_simulation`, `run_variation` (nu med `wait_seconds`) og `find_value` er async: de sender progress, mens de venter, og hvis klienten annullerer kaldet, stoppes kørslen. Python-funktionerne er stadig synkrone.
+- **Fejl fundet og rettet:** På Windows fejler `os.replace`, når en anden tråd netop læser målfilen ("Access is denied"). En statuslæsning lige efter `run_variation` dræbte variationens arbejdstråd. `adapter/jsonfile.py` skriver og læser nu `run.json`, `variation.json` og `search.json` med genforsøg i op til 5 s.
+- Verificeret med Office2 med 600 tidsskridt pr. time (ca. 9 s pr. kørsel): stop af en kørsel og af en variation, fortsættelse, progress-beskeder og annullering af kaldet (BSimCLI stoppes, status CANCELLED).

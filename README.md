@@ -9,7 +9,7 @@ Et Claude-plugin, der læser, ændrer, simulerer og vurderer BSim-bygningsmodell
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
 ![BSim](https://img.shields.io/badge/BSim-8.26.12.1-2E7D32)
 ![Python](https://img.shields.io/badge/python-%E2%89%A53.11-3776AB)
-![MCP](https://img.shields.io/badge/MCP-37%20v%C3%A6rkt%C3%B8jer-6E56CF)
+![MCP](https://img.shields.io/badge/MCP-38%20v%C3%A6rkt%C3%B8jer-6E56CF)
 
 [Hurtig start](#hurtig-start) ·
 [Hvad kan den?](#hvad-kan-den) ·
@@ -45,7 +45,7 @@ Claude: 6 personer giver 127 timer; 7 personer giver 156. Fundet med 7 simulerin
 |---|---|
 | 🔍 **Forstå en model** | Zoner, arealer, konstruktioner med U-værdier, systemer og skemaer i klar tekst ("hverdage kl. 08–17, jan–apr og okt–dec"). |
 | ✏️ **Ændre den sikkert** | Sæt værdier, skift opbygning fra BSim-databasen, vejrfil eller periode, ret skemaer, luk uger (ferie), kopiér eller fjern systemer. Alt sker i en ny fil, som valideres og sammenlignes med originalen. |
-| ▶️ **Simulere** | Kører BSimCLI på en kopi i baggrunden og finder selv årsagen, hvis noget går galt (manglende vejrfil, tom resultatliste, NaN-resultater). |
+| ▶️ **Simulere** | Kører BSimCLI på en kopi i baggrunden med løbende fremdrift og finder selv årsagen, hvis noget går galt (manglende vejrfil, tom resultatliste, NaN-resultater). Kørsler kan stoppes undervejs. |
 | 📊 **Forstå resultaterne** | Nøgletal pr. zone, timer over 26/27 °C, energi pr. måned, varighedskurver og typiske døgn, klar til grafer og CSV. |
 | ✅ **Tjekke mod branchevejledningen** | Personer, udstyr, belysning, ventilation, sætpunkter, brugstid, placering og vejrfil. Efter kørslen vurderes overtemperatur og CO₂ i brugstiden, med kilde og sidetal. |
 | 🎲 **Parametervariation** | Hundredvis af varianter med Sobol-, tilfældig eller fuldfaktoriel sampling, kørt parallelt. Viser følsomhed (Spearman ρ), Pareto-front og et interaktivt parallelkoordinatplot. |
@@ -151,7 +151,7 @@ flowchart LR
 
 ## Værktøjer
 
-37 MCP-værktøjer. Du kalder dem ikke selv, men det er rart at vide, hvad Claude har at arbejde med.
+38 MCP-værktøjer. Du kalder dem ikke selv, men det er rart at vide, hvad Claude har at arbejde med.
 
 <details>
 <summary><b>Læs og forstå modellen</b></summary>
@@ -195,6 +195,7 @@ flowchart LR
 | `list_result_variables` | De resultatvariabler, BSim kan skrive, og modellens objekt-id'er |
 | `run_simulation` | Simulerer en kopi. Lange kørsler fortsætter i baggrunden |
 | `get_simulation_status` | Status for en kørsel (RUNNING, OK eller fejl med årsag) |
+| `stop` | Stopper en kørsel, variation eller målsøgning. Det færdige arbejde bevares, og en variation kan fortsættes |
 | `summarize_results` | Nøgletal pr. zone: min/maks/middel, timer over 26/27 °C og kWh |
 | `results_series` | Serier til grafer: pr. måned, pr. dag, typisk døgn, varighedskurve eller timeværdier |
 | `export_results` | Timeværdierne som en ren CSV (til Excel og egne scripts) |

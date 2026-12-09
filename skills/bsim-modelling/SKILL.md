@@ -103,6 +103,12 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
     måneder eller uger ændres direkte.
   - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
 
+## Stop en kørsel
+
+`stop(mappe)` stopper en simulering, variation eller målsøgning, som denne server har startet.
+Mappen er `run_dir`, variationsmappen eller søgemappen. Afbryder brugeren et kald, der venter på
+en kørsel, stoppes kørslen også.
+
 ## Oprydning
 
 Kørsler og især variationer fylder (en variation med 80 modeller og genkørsler kan fylde
