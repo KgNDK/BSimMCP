@@ -1,0 +1,141 @@
+# BSim-modellens XML-struktur (STEP-XML, `.disxml`/`.bsimxml`)
+
+Status: udkast til CHECKPOINT 1 (2026-12-09). Kilde: analyse af `examples/Office2.disxml` og `examples/Testroom.disxml`. Begge er skrevet af BSim 7.23. Der ligger intet XSD-skema i repoet. Bitbetydningerne i `options` kommer fra `DISMDL/DIS2.h` og filformatmarkøren fra `Step/FileVersion.h` i BSim-repoet, som kun blev læst.
+
+## Overordnet form
+
+```xml
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!-- FILE_DESCRIPTION(('DIS2 model', 'STEP.DLL version 7, 7, 10, 29','SBI','BSim, Version 7.23.5.31(BS7121-255)')); -->
+<!-- FILE_NAME('C:\...\Testroom.disxml','23.07.2026 10.53'); -->
+<DIS2>
+	<BUILDING rid="#1"><id>Building1</id>...<has_thermal_zones>#5 #6</has_thermal_zones></BUILDING>
+	<CELL rid="#7"><id>Cell2</id><volume>-56</volume><bounded_by>#8 #9 #10 #11 #12 #13</bounded_by></CELL>
+	...
+</DIS2>
+```
+
+- **Encoding ISO-8859-1**, og den skal bevares ved skrivning. `°` i `PARAMS/param` er et Latin-1-tegn.
+- To kommentarer før roden (`FILE_DESCRIPTION`, `FILE_NAME`). De bør bevares.
+- Rod: `<DIS2>`. Filer gemt af BSim 8.26 og senere har `format="1" version="8.26.x.y"` på roden. BSimCLI afviser filer med et højere `format` end det, den kan læse, og en ødelagt markør. Eksemplerne har ingen markør, og det er tilladt.
+- **Fladt**: Alle objekter er direkte børn af `<DIS2>`, og der er ingen indlejring. Hvert objekt er ét element på én linje, adskilt med tab.
+- Hvert objekt har attributten **`rid="#<n>"`**, et unikt referencenummer i filen, og ét barn pr. felt. Første felt er altid `<id>`.
+
+## Feltværdier
+
+| Værdi | Betydning | Eksempel |
+|---|---|---|
+| `#12` | reference til objektet med `rid="#12"` | `<located_on_site>#4</located_on_site>` |
+| `#8 #9 #10` | liste af referencer, adskilt med mellemrum | `<bounded_by>#8 #9 …</bounded_by>` |
+| `$` | null (ingen værdi eller reference) | `<made_of>$</made_of>` |
+| tomt element | tom liste eller tom streng | `<includes_segments></includes_segments>` |
+| `.NAVN.` | enum | `.HEATED.`, `.HEAT_SYS.` |
+| `.T.` / `.F.` | boolean | `<central>.F.</central>` |
+| `'tekst'` | STEP-streng med apostroffer, kun nogle steder | `<description>''</description>` |
+| tal | punktum som decimaltegn, ingen fast præcision | `5.70652`, `0.0952381`, `-56` |
+
+## Identitet: `rid` vs `id`
+
+- **`rid` er den eneste unikke nøgle.** Alle referencer går til `rid`. Der var ingen ubrugte referencer i eksemplerne.
+- **`<id>` er et navn og er ikke unikt.** I Office2 har to `SYSTEM` id'et `SolarShading`, flere `CONSTRUCTION_ELEMENT` deler id (fx `21.10.04 - Concrete 200` to gange), og alle `SCHEDULE` har tomt `<id>`.
+- Navnet i `<id>` bruges i resultatfilens kolonner, fx `Top(ThermalZone246)°C` og `qFaceBal(Construction6)kW`.
+- Derfor bør `get_element` slå op på `rid` og kun tillade `id`, når det er entydigt.
+
+## Felter, der optræder to gange
+
+`CONSTRUCTION` og `WINDOOR` har **`u_value` to gange** med samme værdi. Den ene er fra baseklassen, den anden fra underklassen. En skrivning skal enten ændre begge eller afvise feltet. XPath skal bruge `u_value[1]` for at få én værdi.
+
+## Objekttyper og referencer
+
+Antal i (Testroom / Office2). Pilene viser referencefelter.
+
+### Bygning og zoner
+| Type | Antal | Felter (udvalg) | Referencer |
+|---|---|---|---|
+| `BUILDING` | 1 / 1 | `rotation`, `height` | `composed_of`→ROOM*, `has_thermal_zones`→THERMAL_ZONE*, `located_on_site`→SITE |
+| `THERMAL_ZONE` | 2 / 1 | `solar_to_*`, `kappa`, `top_height`, `top_frac` | `composed_of`→ROOM*, `has_service`→SYSTEM* |
+| `ROOM` | 2 / 6 | `ref_x/y/z`, `has_type` (`.HEATED.`, `.UNKNOWN_TYPE.`) | `represented_by_cell`→CELL, `has_inner_shell`→CELL, `behave_like`→THERMAL_ZONE |
+| `CELL` | 4 / 12 | `volume` (kan være negativ, se spørgsmål) | `bounded_by`→FACE_SIDE* |
+
+**Hvilke rum en zone har, kan aflæses to steder.** I Testroom står rummene i `THERMAL_ZONE/composed_of`, og `ROOM/behave_like` er `$`. I Office2 har zonen kun ét rum (`#2`) i `composed_of`, mens alle seks rum peger på zonen via `behave_like`. Begge felter skal derfor læses.
+
+### Geometri
+| Type | Felter | Referencer |
+|---|---|---|
+| `FACE` | `area`, `round` | `has_edge`→EDGE*, `has_face_side`→FACE_SIDE* |
+| `FACE_SIDE` | `locked` | `has_face`→FACE, `faces_cell`→CELL, `has_normal`→VECTOR3D |
+| `EDGE` | `edge_length` | `has_vertex`→VERTEX* |
+| `VERTEX` | – | `has_geometry`→VECTOR3D |
+| `VECTOR3D` | `x`, `y`, `z` | – |
+
+### Konstruktioner og materialer
+| Type | Felter (udvalg) | Referencer |
+|---|---|---|
+| `CONSTRUCTION` | `u_value` (×2), `thickness`, `exposure` | `represented_by`→FACE, `of_type`→CONSTRUCTION_ELEMENT, `has_finish`→FINISH*, `includes_segments`→WINDOOR* |
+| `WINDOOR` (vindue/dør) | som CONSTRUCTION + `frame_area`, `panel_area`, `sf1..3`, … | `of_type`→COMPLETION_ELEMENT, `overhang`→RELATIVE_POSITION, `has_service`→SYSTEM (solafskærmning) |
+| `CONSTRUCTION_ELEMENT` | `name`, `sfb`, `thickness`, `resistance` | `composed_of` (tom i eksemplerne, lag hentes fra databasen) |
+| `COMPLETION_ELEMENT` | som ovenfor | |
+| `FINISH` | `r`, `z`, `rc`, `filtration` | `represented_by`→FACE_SIDE, `made_of`, `facing` |
+| `DEFAULTS` | standardkonstruktioner | →CONSTRUCTION_ELEMENT / COMPLETION_ELEMENT |
+
+Lagopbygningen (materialer, tykkelser) ligger **ikke** i XML'en. Den hentes fra databasen (`.disdb`) ved simulering, og BSimCLI-loggen viser den resulterende lagopdeling.
+
+### Systemer og styring (kun Office2)
+| Type | Felter (udvalg) | Referencer |
+|---|---|---|
+| `SYSTEM` | `active` (0/1), `system_type` (`.HEAT_SYS.`, `.LIGHT_SYS.`, `.PEOP_SYS.`, `.VENTING_SYS.`, `.VENTILATION_SYS.`, `.SHADING_SYS.`) | `has_component`→komponent, `has_schedule`→SCHEDULE* |
+| `SCHEDULE` | – (`id` tomt) | `has_control`→styring, `has_time_definition`→TIME_DEFINITION |
+| `TIME_DEFINITION` | `hour` (`9-17`), `day` (`1-5`), `week`, `month` (`1-4 10-12`) | |
+| Komponenter | `HEATING` (`max_power`, …), `LIGHTING`, `PEOPLE_LOAD` (`number_of_people`), `VENTING` (`basic_air_change`, …), `VENTILATION`, `SHADING`, `FAN`, `RECOVERING_UNIT` | |
+| Styringer | `HEATING_CTRL` (`set_point`, `design_temp`), `LIGHT_CTRL`, `VENTING_CTRL`, `SHADING_CTRL`, `ZONE_TEMP_CTRL`, `DAY_PROFILE` | |
+
+### Projekt, sted og output
+| Type | Felter |
+|---|---|
+| `DIS_PROJECT` | `database` (sti til `.disdb`), `tstep` (tidsskridt pr. time), `options` (bitmaske), `layer_thick`, `start_time`/`end_time` (`ÅÅÅÅ.M.D`) |
+| `SITE` | `weather_file` (sti til `.dry`), `refl_rad`, `co2` → `has_location`→LOCATION |
+| `LOCATION` | `latitude`, `longitude`, `time_zone`, `elevation` |
+| `PARAM_LIST` → `PARAMS` | `name`, `param` = outputvariabler som `'Top(ThermalZone183)°C';'qSunIn(…)kW';…` |
+
+### `DIS_PROJECT/options`-bits (fra `DIS2.h`)
+| Bit | Betydning |
+|---|---|
+| 1 | Optimized |
+| 2 | Xsun (detaljeret solfordeling) |
+| 4 | Moisture (fugt) |
+| 8 | Langbølget himmelstråling |
+| 16 | Langbølget stråling |
+| 32 | Latent varme |
+| 64–448 (bit 6–8) | Solmodel (0–7) |
+| 512 | Glax |
+| 1024 | Natvent |
+| 2048 | Kuldebroer |
+| 4096 | Auto FaceSide |
+| 8192 | MZM (kræver BSimNv) |
+| 16384 | Regts |
+
+Eksempler: Testroom `5633` = 1+512+1024+4096. Office2 `5635` = det samme + Xsun.
+
+## Eksempler på XPath (verificeret med lxml)
+
+| Formål | XPath | Office2 |
+|---|---|---|
+| Alle zone-navne | `/DIS2/THERMAL_ZONE/id/text()` | `ThermalZone246` |
+| Objekt ud fra rid | `/DIS2/*[@rid='#9']` | THERMAL_ZONE |
+| Rum, der peger på en zone | `/DIS2/ROOM[behave_like='#9']/id/text()` | 6 rum |
+| Rum i zonens `composed_of` | `/DIS2/THERMAL_ZONE[id='ThermalZone246']/composed_of/text()` | `#2` |
+| Aktive systemtyper | `/DIS2/SYSTEM[active='1']/system_type/text()` | 5 typer |
+| Varmesetpunkter | `/DIS2/HEATING_CTRL/set_point/text()` | `20, 20, 15` |
+| Options-maske | `/DIS2/DIS_PROJECT/options/text()` | `5635` |
+| Vejrfil | `/DIS2/SITE/weather_file/text()` | BSim10-sti |
+| Vindues-U-værdier | `/DIS2/WINDOOR/u_value[1]/text()` | 20 værdier |
+
+Referencer opløses i to trin: Læs `#n` i feltet, og slå derefter `/DIS2/*[@rid='#n']` op. Til lister skal teksten splittes på mellemrum.
+
+## Åbne spørgsmål til Mikkel (CHECKPOINT 1)
+
+1. **Zone-medlemskab:** Er det korrekt, at en zones rum er foreningsmængden af `THERMAL_ZONE/composed_of` og alle `ROOM` med `behave_like` = zonen?
+2. **Gulvareal:** Der er ikke noget felt med gulvareal. Skal `describe_model` udlede det fra geometrien (fx `FACE/area` for vandrette flader, hvor normalen peger ned i cellen), eller er volumen nok i første omgang?
+3. **Negativ `CELL/volume`:** `represented_by_cell` har `-56` og `has_inner_shell` har `+39.68` (Testroom). Betyder det ydre og indre skal, og er det den indre skal, der er rummets nettovolumen?
+4. **Dobbelt `u_value`:** Den beregnes ved import fra databasen. Skal `set_value` overhovedet tillade at ændre den, eller skal ændringer ske via `of_type` eller databasen?
+5. **Outputvariabler:** Office2's `PARAMS` nævner `Tfloor`/`Tinlet`, og Testroom nævner `ExtTmp(Outdoor)`. Ingen af dem kommer med i resultatfilen. Er det forventet?
