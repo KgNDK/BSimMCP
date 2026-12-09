@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "bsim-mcp",
+  "description": "BSim tooling for Claude.",
+  "owner": {
+    "name": "Mikkel"
+  },
+  "plugins": [
+    {
+      "name": "bsim-plugin",
+      "source": "./",
+      "description": "Read, change and simulate BSim building models through BSimCLI.",
+      "version": "0.1.0"
+    }
+  ]
+}

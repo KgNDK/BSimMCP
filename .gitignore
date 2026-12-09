@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.vscode/
+.claude/settings.local.json
+
+# BSim simulation by-products and run folders
+*.g97
+*.s97
+*.dbk
+runs/
