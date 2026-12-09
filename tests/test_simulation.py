@@ -73,12 +73,12 @@ def test_empty_result_list_gets_default_in_copy_only(monkeypatch, tmp_path):
     res = cli.simulate(model, tmp_path / "runs", cli=Path("fake.exe"))
     assert res.ok and seen["params"] == "MCP_results" and "is empty" in res.notes[0]
     added = Model.load(seen["model"]).selected_params("MCP_results")
-    assert "Top(ThermalZone183)°C" in added["variables"] and len(added["variables"]) == 12
+    assert "Top(ThermalZone183)°C" in added["variables"] and len(added["variables"]) == 13
     assert Model.load(model).selected_params("MCP_results") is None  # input untouched
 
 
 def test_bad_variable_name_is_refused(monkeypatch, tmp_path, model):
-    with pytest.raises(ValueError, match="full name"):
+    with pytest.raises(ValueError, match="findes ikke"):
         cli.start(model, tmp_path / "runs", variables=["Temperature"], cli=Path("fake.exe"))
 
 
@@ -170,7 +170,7 @@ def test_real_run_v8_model(real_cli, tmp_path):
     assert "is empty" in d["notes"][0] and model.read_bytes() == before
     s = server.summarize_results(d["run_dir"])
     assert s["period"]["hours"] == 8712
-    assert set(s["objects"]) == {"ThermalZone183", "ThermalZone351"}
+    assert set(s["objects"]) == {"ThermalZone183", "ThermalZone351", "[Outdoor]"}
     assert {"Top", "qHeating"} <= set(s["objects"]["ThermalZone183"])
     assert s["objects"]["ThermalZone183"]["qHeating"]["sum_kWh"] > 0  # Heating is active in zone 183
 

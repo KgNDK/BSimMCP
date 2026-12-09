@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from bsim_mcp.adapter.model import DEFAULT_ZONE_VARIABLES, Model, zone_variables
+from bsim_mcp.adapter import variables as V
+from bsim_mcp.adapter.model import Model
 
 ENV_VAR = "BSIM_CLI_PATH"
 DEFAULT_TIMEOUT_S = 600
@@ -207,24 +208,6 @@ _RUNS: dict[Path, Run] = {}
 _RUNS_LOCK = threading.Lock()
 
 
-def _expand_variables(variables: list[str], model: Model) -> list[str]:
-    """Full column names ('Top(ThermalZone183)°C') pass through; a bare default variable name
-    ('Top', 'qHeating', ...) is expanded to every thermal zone."""
-    units = dict(DEFAULT_ZONE_VARIABLES)
-    zones = [z.id for z in model.zones()]
-    out = []
-    for v in variables:
-        v = v.strip()
-        if "(" in v and ")" in v:
-            out.append(v)
-        elif v in units:
-            out += zone_variables(zones, [(v, units[v])])
-        else:
-            raise ValueError(f"Variable '{v}': give a full name like 'Top(ThermalZone183)°C', "
-                             f"or one of {sorted(units)} to get it for every zone")
-    return out
-
-
 def _free_params_name(model: Model, base: str = "MCP_results") -> str:
     names = {p["name"].lower() for p in model.params_lists()}
     name, n = base, 2
@@ -246,13 +229,13 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
     cli = cli or find_cli()
     model = Model.load(source_model)
     notes: list[str] = []
-    wanted = _expand_variables(variables, model) if variables else None
+    wanted = V.resolve(variables, model) if variables else None
     if wanted is None:
         selected = model.selected_params(params)
         if selected is not None and not selected["variables"]:
-            wanted = zone_variables([z.id for z in model.zones()])
+            wanted = V.resolve(V.DEFAULT_VARIABLES, model)
             notes.append(f"The model's result list '{selected['name']}' is empty, so BSimCLI would write no "
-                         f"results; a default list ({', '.join(v for v, _ in DEFAULT_ZONE_VARIABLES)} per zone) "
+                         f"results; a default list ({', '.join(V.DEFAULT_VARIABLES)}) "
                          "was added to the run copy. The input model is unchanged.")
     run_dir = new_run_dir(Path(runs_root), source_model.stem)
     copy = run_dir / source_model.name

@@ -70,4 +70,6 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - Simuleringer tager 0,6–2 s for eksemplerne. Mekanismen til lange kørsler er testet med en falsk BSimCLI.
 - Tests: 78 grønne med BSimCLI og 71 + 7 skip uden.
 
+- **Opfølgning: egne resultatlister uden BSim.** Kataloget med 137 variabler er hentet fra `TS97STAT.CPP` og tjekket mod `.g97` og en rigtig kørsel. Det ligger i `docs/result-variables.md`. Værktøjet `list_result_variables` er nyt. `variables` valideres før kørslen med forslag til rettelser. Fundet: vejrobjektet hedder `[Outdoor]`, og vejledningen staver flere navne forkert (Tzfloor, SkyTemp, ...). Tests: 87 grønne.
+
 **Dag 1 (fase 1–5) er gennemført.**

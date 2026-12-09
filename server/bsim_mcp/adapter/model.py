@@ -84,21 +84,6 @@ def decode_options(mask: int | None) -> dict:
     }
 
 
-# Variables seen in real BSimCLI output (docs/cli-contract.md); unit as in the column names.
-DEFAULT_ZONE_VARIABLES = [
-    ("Top", "°C"),
-    ("qHeating", "kW"),
-    ("qVenting", "kW"),
-    ("qSunRad", "kW"),
-    ("qPeople", "kW"),
-    ("qLighting", "kW"),
-]
-
-
-def zone_variables(zone_ids: list[str], variables=DEFAULT_ZONE_VARIABLES) -> list[str]:
-    return [f"{v}({z}){unit}" for z in zone_ids for v, unit in variables]
-
-
 class ModelError(Exception):
     """A model could not be read, queried or changed as asked."""
 

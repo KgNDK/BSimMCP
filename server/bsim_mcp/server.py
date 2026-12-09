@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from bsim_mcp.adapter import cli
+from bsim_mcp.adapter import cli, variables
 from bsim_mcp.adapter.model import Model, ModelError, decode_options
 from bsim_mcp.adapter.results import DEFAULT_THRESHOLDS, ResultsError, read_results, summarize
 
@@ -155,6 +155,19 @@ def xpath_query(path: str, xpath: str) -> dict:
     return {"ok": True, **r}
 
 
+@mcp.tool()
+def list_result_variables(path: str | None = None, group: str | None = None) -> dict:
+    """Result variables BSim can write, for run_simulation(variables=...).
+    Groups: outdoor, zone, construction, windoor. Without group: the names per group; with a group:
+    unit and meaning of each. With path: also the model's object ids to put in parentheses."""
+    try:
+        m = _load(path) if path else None
+        return {"ok": True, "groups": variables.catalogue(m, group),
+                "usage": "'Top' (all zones), 'ExtTmp' (outdoor), 'Var(Object)' for one object; names are case sensitive"}
+    except (ModelError, ValueError) as e:
+        return _error(e)
+
+
 RUN_WAIT_S = 50  # answer within the tool call if the run finishes this fast, else hand back RUNNING
 DEFAULT_RUNS_SUBDIR = "runs"
 
@@ -166,9 +179,11 @@ def run_simulation(path: str, params: str | None = None, options: int | None = N
     """Simulate a BSim model with BSimCLI. The model itself is never changed: it is copied into a
     new run folder (default: a 'runs' folder next to the model) and the copy is simulated.
     params: name of the result list (Params) to write; default is the model's first one.
-    variables: write these results instead, via a result list added to the run copy. Full names
-    like 'Top(ThermalZone183)°C', or Top/qHeating/qVenting/qSunRad/qPeople/qLighting for every zone.
-    If the model's result list is empty, a default list is added automatically (see 'notes').
+    variables: write these results instead, via a result list added to the run copy (the input
+    model is not changed). 'Top' = Top for every zone, 'ExtTmp' = outdoor temperature,
+    'SurfTmp1(Construction6)' = one object. Units are added automatically. See
+    list_result_variables for the names. If the model's result list is empty, a default list
+    is added automatically (see 'notes').
     options: override the model's calculation options for this run (bitmask, see describe_model).
     Returns status, run time and paths. If the run takes longer than ~50 s it continues in the
     background and status RUNNING is returned: poll get_simulation_status(run_dir).
@@ -218,7 +233,7 @@ def summarize_results(run_dir: str, variable: str | None = None, object: str | N
         zones = None
         model_copy = cli.find_model_copy(res_path)
         if model_copy is not None:
-            zones = {z.id for z in Model.load(model_copy).zones()} | {"Outdoor"}
+            zones = {z.id for z in Model.load(model_copy).zones()} | {variables.OUTDOOR}
         thresholds = tuple(thresholds_c) if thresholds_c else DEFAULT_THRESHOLDS
         s = summarize(results, variable=variable, obj=object, thresholds=thresholds, only_objects=zones)
     except (FileNotFoundError, ResultsError, ModelError) as e:
