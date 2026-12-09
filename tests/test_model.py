@@ -5,9 +5,10 @@ from conftest import EXAMPLES
 
 TESTROOM = EXAMPLES / "Testroom.disxml"
 OFFICE = EXAMPLES / "Office2.disxml"
+V8 = EXAMPLES / "Testroom_8.26.12.1.bsimxml"  # saved by BSim 8.26.12.1 (format="1"), 13 systems
 
 
-@pytest.mark.parametrize("path", [TESTROOM, OFFICE])
+@pytest.mark.parametrize("path", [TESTROOM, OFFICE, V8])
 def test_unchanged_save_is_byte_identical(path):
     m = Model.load(path)
     assert m.to_bytes() == path.read_bytes()
@@ -23,15 +24,29 @@ def test_zones_testroom():
         assert z.systems == []
 
 
-def test_zone_rooms_come_from_composed_of_and_behave_like():
+def test_zone_rooms_are_composed_of_only():
+    # behave_like rooms are virtual zones (TSBI5 SimVirtualZone): neighbours that follow the
+    # zone's temperature, not part of it.
     (z,) = Model.load(OFFICE).zones()
     assert z.id == "ThermalZone246"
-    assert sorted(r.id for r in z.rooms) == sorted(
-        ["OfficeCell", "Room139", "Room249", "Room358", "Room467", "Corridor"])
-    assert z.floor_area == pytest.approx(90.07, abs=0.01)
-    assert z.volume == pytest.approx(263.11, abs=0.01)
+    assert [r.id for r in z.rooms] == ["OfficeCell"]
+    assert z.floor_area == pytest.approx(19.59, abs=0.01)
+    assert z.volume == pytest.approx(54.8437)
+    assert sorted(r.id for r in z.adjacent_rooms) == sorted(["Room139", "Room249", "Room358", "Room467", "Corridor"])
     assert [s["type"] for s in z.systems] == ["heating", "lighting", "people", "venting", "ventilation"]
     assert all(s["active"] for s in z.systems)
+
+
+def test_all_system_types_named_and_distinguishable():
+    zones = Model.load(V8).zones()
+    systems = {s["id"]: s for s in zones[0].systems}
+    assert len(systems) == 13
+    assert systems["Heating"] == {"rid": "#129", "id": "Heating", "type": "heating", "active": True}
+    assert systems["Heating2"]["type"] == "heating" and not systems["Heating2"]["active"]
+    assert {s["type"] for s in systems.values()} >= {"cooling", "equipment", "floor heating/cooling", "heat pump",
+                                                     "infiltration", "mixing", "moisture load"}
+    assert not any(s["type"].startswith(".") for s in systems.values())
+    assert zones[1].systems == []  # ThermalZone351 has no has_service in the file
 
 
 def test_project_and_params():
@@ -44,12 +59,45 @@ def test_project_and_params():
     assert pl["name"] == "Param1365" and "Top(ThermalZone246)°C" in pl["variables"]
 
 
-def test_constructions_grouped_by_type():
+def test_constructions_grouped_by_type_and_boundary():
     cons = Model.load(TESTROOM).constructions()
     walls = next(c for c in cons if c["type"] == "Concrete 250")
-    assert walls == {"kind": "construction", "type": "Concrete 250", "count": 6, "area": 72.8,
-                     "u_values": ["5.02392"]}
-    assert any(c["kind"] == "window_door" for c in cons)
+    assert walls["boundary"] == "external wall" and walls["count"] == 6 and walls["area"] == 72.8
+    assert walls["u_values"] == [5.024]  # numbers, not strings
+    slabs = {c["boundary"]: c["count"] for c in cons if c["type"] == "Slab on grd 200"}
+    assert slabs == {"floor (to outside/ground)": 2, "roof (to outside)": 2}
+    assert next(c for c in cons if c["type"] == "Wd 45I125 Wd")["boundary"] == "between zones"
+
+
+def test_u_value_is_bsims_own_formula():
+    # U = 1 / (R_element + sum of finish R), DISMDL/ENCL.cpp Construction::CalcUValue
+    m = Model.load(TESTROOM)
+    c = m.by_id("Construction6")[0]
+    r_elem = float(m.refs(c, "of_type")[0].findtext("resistance"))
+    r_fin = sum(float(f.findtext("r")) for f in m.refs(c, "has_finish"))
+    assert 1 / (r_elem + r_fin) == pytest.approx(float(c.findtext("u_value")), rel=1e-5)
+
+
+def test_internal_window_between_zones_v8():
+    cons = Model.load(V8).constructions()
+    hole = next(c for c in cons if "Hole" in c["ids"])
+    assert hole["boundary"] == "between zones" and hole["u_values"] == [0.23]
+
+
+def test_envelope_of_adjacent_rooms_is_marked():
+    cons = Model.load(OFFICE).constructions()
+    own = [c for c in cons if c["boundary"] == "external wall"]
+    assert {c["kind"]: c["area"] for c in own} == {"construction": 10.8, "window_door": 3.0}
+    no_type = [c for c in cons if c["type"] == "(no type)"]
+    assert all("of adjacent room" in c["boundary"] and c["u_values"] == [1.0] for c in no_type)
+
+
+def test_as_value():
+    from bsim_mcp.adapter.model import as_value
+    assert as_value("u_value", "0.993333") == 0.993333
+    assert as_value("x", "-3") == -3 and as_value("x", "1e-05") == 1e-05
+    assert as_value("id", "123") == "123" and as_value("sfb", "21.10") == "21.10"
+    assert as_value("hour", "9-17") == "9-17" and as_value("x", ".T.") == ".T."
 
 
 def test_rid_is_the_key_id_is_not_unique():

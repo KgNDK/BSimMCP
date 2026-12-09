@@ -17,9 +17,13 @@ def test_describe_model_office():
         "Optimized Simulation", "XSun Distribution", "Glazing Temp", "NatVent", "Auto FaceSide"]
     assert d["simulation"]["options"]["solar_model"] == "Petersen"
     (z,) = d["zones"]
-    assert z == {"id": "ThermalZone246", "rid": "#9", "rooms": 6, "floor_area_m2": 90.07,
-                 "net_volume_m3": 263.11,
-                 "systems": ["heating", "lighting", "people", "venting", "ventilation"]}
+    assert z == {"id": "ThermalZone246", "rid": "#9", "rooms": ["OfficeCell"], "floor_area_m2": 19.59,
+                 "net_volume_m3": 54.84,
+                 "active_systems": ["heating (Heating)", "lighting (Lighting)", "people (PeopleLoad)",
+                                    "venting (Venting)", "ventilation (Ventilation)"],
+                 "inactive_systems": 0,
+                 "adjacent_rooms_behaving_like_zone": ["Room139", "Room249", "Room358", "Room467", "Corridor"]}
+    assert d["location"] == {"id": "Denmark dry", "latitude": 55.4, "longitude": 12.19}
     assert d["totals"]["zones"] == 1
     # 22 columns in the results file + Tfloor and Tinlet, which the simulation does not log
     assert d["result_lists"] == [{"name": "Param1365", "variables": 24}]
@@ -32,6 +36,16 @@ def test_describe_model_testroom_two_zones():
     assert d["totals"]["floor_area_m2"] == pytest.approx(33.08, abs=0.02)
 
 
+def test_describe_model_v8_hides_inactive_systems():
+    d = server.describe_model(str(EXAMPLES / "Testroom_8.26.12.1.bsimxml"))
+    z183, z351 = d["zones"]
+    assert z183["active_systems"] == ["heating (Heating)"] and z183["inactive_systems"] == 12
+    assert z351["active_systems"] == [] and z351["inactive_systems"] == 0
+    assert ".COOL_SYS." not in json.dumps(d)
+    hole = next(c for c in d["constructions"] if c["ids"] == ["Hole"])
+    assert hole["boundary"] == "between zones" and hole["u_values"] == [0.23]
+
+
 def test_describe_missing_file():
     d = server.describe_model(str(EXAMPLES / "nope.xml"))
     assert d == {"ok": False, "error": f"Model file not found: {EXAMPLES / 'nope.xml'}"}
@@ -39,8 +53,9 @@ def test_describe_missing_file():
 
 def test_list_zones_rooms():
     d = server.list_zones(OFFICE)
-    rooms = {r["id"]: r for r in d["zones"][0]["rooms"]}
-    assert rooms["Corridor"] == {"id": "Corridor", "rid": "#7", "floor_area_m2": 4.21, "net_volume_m3": 12.63}
+    assert [r["id"] for r in d["zones"][0]["rooms"]] == ["OfficeCell"]
+    adjacent = {r["id"]: r for r in d["zones"][0]["adjacent_rooms_behaving_like_zone"]}
+    assert adjacent["Corridor"] == {"id": "Corridor", "rid": "#7", "floor_area_m2": 4.21, "net_volume_m3": 12.63}
     assert {s["type"] for s in d["zones"][0]["systems"]} >= {"heating", "ventilation"}
 
 
@@ -61,7 +76,8 @@ def test_get_element_ambiguous_name_returns_all():
 
 def test_get_element_duplicate_field_shown_once():
     d = server.get_element(TESTROOM, "Construction6")
-    assert d["elements"][0]["fields"]["u_value"] == "5.70652"
+    fields = d["elements"][0]["fields"]
+    assert fields["u_value"] == 5.70652 and fields["thickness"] == 0.2 and fields["sfb"] == ""
 
 
 def test_get_element_unknown():
@@ -71,9 +87,11 @@ def test_get_element_unknown():
 def test_xpath_query_shapes():
     vals = server.xpath_query(OFFICE, "/DIS2/HEATING_CTRL/set_point/text()")
     assert vals["count"] == 3
-    assert vals["results"][0] == {"object": "#692 HEATING_CTRL HeatingCtrl578", "value": "20"}
+    assert vals["results"][0] == {"object": "#692 HEATING_CTRL HeatingCtrl578", "value": 20}
     fields = server.xpath_query(OFFICE, "/DIS2/DIS_PROJECT/options")
-    assert fields["results"] == [{"object": "#175 DIS_PROJECT Project136", "field": "options", "value": "5635"}]
+    assert fields["results"] == [{"object": "#175 DIS_PROJECT Project136", "field": "options", "value": 5635}]
+    coords = server.xpath_query(OFFICE, "/DIS2/VECTOR3D[1]/z/text()")
+    assert isinstance(coords["results"][0]["value"], (int, float))
     objs = server.xpath_query(OFFICE, "/DIS2/*[@rid='#9']")
     assert objs["results"][0]["id"] == "ThermalZone246"
     assert server.xpath_query(OFFICE, "count(/DIS2/ROOM)")["results"] == [6.0]

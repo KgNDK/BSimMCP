@@ -63,7 +63,17 @@ Antal i (Testroom / Office2). Pilene viser referencefelter.
 
 **Zoner = `THERMAL_ZONE`** (bekræftet af Mikkel). Rum (`ROOM`) og celler er geometri og ikke zoner. Det er kun termiske zoner, der optræder i simulering og resultater, fx `Top(ThermalZone246)`.
 
-Hvilke rum der hører til en zone, kan aflæses to steder. I Testroom står rummene i `THERMAL_ZONE/composed_of`, og `ROOM/behave_like` er `$`. I Office2 har zonen kun ét rum (`#2`) i `composed_of`, mens alle seks rum peger på zonen via `behave_like`. Når volumen og areal skal regnes pr. zone, bruges foreningsmængden af de to.
+**En zones rum er kun dem i `THERMAL_ZONE/composed_of`.** `ROOM/behave_like` gør *ikke* et rum til en del af zonen. Det gør rummet til en **virtuel zone** (TSBI5 `SimVirtualZone`): et nabo-rum, hvis temperatur følger zonen og fungerer som randbetingelse. Det alternative felt er `has_temp`, der peger på en fast rumtemperatur. I Office2 er zonen altså kun `OfficeCell` (19,6 m²), og de 5 rum omkring er nabo-rum. (Rettet 2026-12-09 ved CHECKPOINT 2. Fase 1 antog fejlagtigt foreningsmængden.)
+
+**Konstruktionens placering** står ikke i noget felt (`exposure` er 0 i alle eksempler). Den udledes af rummene på fladens to sider (`FACE/has_face_side` → `FACE_SIDE/faces_cell`):
+- én side uden rum (`$`) er klimaskærmen: lodret = ydervæg, vandret i rummets bund = gulv (mod det fri/jord), vandret i toppen = tag
+- to zoner = mellem zoner. Samme zone = inden for zonen. Et nabo-rum uden zone = mod nabo-rum.
+- Klimaskærm, der kun hører til et nabo-rum, markeres for sig. Den afgrænser ikke zonen.
+
+**U-værdien** gemmes af BSim (`DISMDL/ENCL.cpp` `Construction::CalcUValue`):
+- Konstruktion: `U = 1 / (R_element + Σ R for finish)`. Overgangsmodstandene ligger i `FINISH/r` på hver side. Testroom har `r = 0.04` på begge sider og uisoleret beton, deraf U ≈ 5,0–5,7.
+- Vindue/dør: `U = (A_glas·U_g + l_g·ψ_g + A_r·U_r + A_f·U_f) / A_total` ud fra databasens data.
+- Uden `of_type`: standardværdien `1.0`.
 
 **Volumen:** Et rum har en ydre skal (`represented_by_cell`, negativ `volume`) og en indre skal (`has_inner_shell`, positiv `volume`). **Nettovolumen er den indre skals `volume`** (bekræftet).
 

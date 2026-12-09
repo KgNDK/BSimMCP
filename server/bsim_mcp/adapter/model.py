@@ -24,14 +24,35 @@ READ_ONLY_FIELDS = {
     "change of_type to another CONSTRUCTION_ELEMENT/COMPLETION_ELEMENT or change the database instead",
 }
 
+# All system types BSim knows (DISMDL/SYST.cpp SysTypeList).
 SYSTEM_TYPES = {
-    ".HEAT_SYS.": "heating",
-    ".LIGHT_SYS.": "lighting",
+    ".EQUIP_SYS.": "equipment",
     ".PEOP_SYS.": "people",
+    ".LIGHT_SYS.": "lighting",
+    ".MIX_SYS.": "mixing",
+    ".HEAT_SYS.": "heating",
+    ".COOL_SYS.": "cooling",
     ".VENTING_SYS.": "venting",
+    ".INFILT_SYS.": "infiltration",
     ".VENTILATION_SYS.": "ventilation",
+    ".MOISTURE_SYS.": "moisture load",
+    ".SHUTTER_SYS.": "shutter",
     ".SHADING_SYS.": "shading",
+    ".WINREG_SYS.": "window opening",
+    ".FLOORHT_SYS.": "floor heating/cooling",
+    ".HEAT_PUMP_SYS.": "heat pump",
 }
+
+# Fields shown as text even when they look like numbers.
+TEXT_FIELDS = {"id", "name", "sfb", "description", "hour", "day", "week", "month"}
+_NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$")
+
+
+def as_value(name: str, text: str):
+    """Field text as a JSON value: numbers become int/float, everything else stays text."""
+    if name in TEXT_FIELDS or not _NUMBER.match(text):
+        return text
+    return int(text) if re.fullmatch(r"-?\d+", text) else float(text)
 
 
 OPTION_BITS = [
@@ -77,10 +98,14 @@ class RoomInfo:
 
 @dataclass
 class ZoneInfo:
+    """A thermal zone. `rooms` are the rooms the zone consists of (composed_of).
+    `adjacent_rooms` are other rooms whose temperature follows this zone (ROOM/behave_like):
+    BSim treats them as virtual zones (boundary conditions), not as part of the zone."""
     rid: str
     id: str
     rooms: list[RoomInfo] = field(default_factory=list)
     systems: list[dict] = field(default_factory=list)
+    adjacent_rooms: list[RoomInfo] = field(default_factory=list)
 
     @property
     def floor_area(self) -> float:
@@ -155,12 +180,13 @@ class Model:
             if not isinstance(f.tag, str):
                 continue
             v = (f.text or "").strip()
-            if REF_LIST.match(v):
-                shown = [self.label(self._by_rid[r]) if r in self._by_rid else f"{r} (missing)" for r in v.split()]
-                v = shown if len(shown) > 1 else shown[0]
             if f.tag in fields:  # duplicate field (u_value): keep one, values are identical
                 continue
-            fields[f.tag] = v
+            if REF_LIST.match(v):
+                shown = [self.label(self._by_rid[r]) if r in self._by_rid else f"{r} (missing)" for r in v.split()]
+                fields[f.tag] = shown if len(shown) > 1 else shown[0]
+            else:
+                fields[f.tag] = as_value(f.tag, v)
         return {"rid": el.get("rid"), "type": el.tag, "id": field_text(el, "id"), "fields": fields}
 
     def query(self, expr: str, limit: int = 50) -> dict:
@@ -177,7 +203,8 @@ class Model:
                     out.append(self.element_dict(item))
                 elif item.getparent() is not None and item.getparent().getparent() is self.root:
                     obj = item.getparent()
-                    out.append({"object": self.label(obj), "field": item.tag, "value": (item.text or "").strip()})
+                    out.append({"object": self.label(obj), "field": item.tag,
+                                "value": as_value(item.tag, (item.text or "").strip())})
                 else:
                     out.append({"element": item.tag, "text": (item.text or "").strip()})
             else:
@@ -188,7 +215,8 @@ class Model:
                 if parent is not None:
                     obj = parent if parent.getparent() is self.root else parent.getparent()
                 if obj is not None and obj.getparent() is self.root and isinstance(obj.tag, str):
-                    out.append({"object": self.label(obj), "value": text})
+                    name = parent.tag if parent is not obj else ""
+                    out.append({"object": self.label(obj), "value": as_value(name, text)})
                 else:
                     out.append(text)
         return {"count": len(r), "truncated": len(r) > limit, "results": out}
@@ -231,22 +259,96 @@ class Model:
         loc = next(iter(self.objects("LOCATION")), None)
         if loc is None:
             return {}
-        return {k: field_text(loc, k) for k in ("id", "latitude", "longitude")}
+        return {k: as_value(k, field_text(loc, k)) for k in ("id", "latitude", "longitude")}
 
     def zones(self) -> list[ZoneInfo]:
-        """Thermal zones with their rooms (composed_of plus rooms that behave_like the zone)."""
+        """Thermal zones: their rooms (composed_of), systems, and adjacent rooms that behave like them."""
         out = []
         rooms = self.objects("ROOM")
         for z in self.objects("THERMAL_ZONE"):
             rid = z.get("rid")
-            members = {r.get("rid"): r for r in self.refs(z, "composed_of")}
-            members.update({r.get("rid"): r for r in rooms if field_text(r, "behave_like") == rid})
             info = ZoneInfo(rid=rid, id=field_text(z, "id"))
-            for r in members.values():
-                info.rooms.append(self._room_info(r))
-            for s in self.refs(z, "has_service"):
-                info.systems.append(self._system_info(s))
+            info.rooms = [self._room_info(r) for r in self.refs(z, "composed_of")]
+            members = {r.rid for r in info.rooms}
+            info.adjacent_rooms = [self._room_info(r) for r in rooms
+                                   if field_text(r, "behave_like") == rid and r.get("rid") not in members]
+            info.systems = [self._system_info(s) for s in self.refs(z, "has_service")]
             out.append(info)
+        return out
+
+    def _room_context(self) -> dict[str, tuple[str, str]]:
+        """cell rid -> (room id, what the room is: 'zone <id>', 'behaves like <id>' or 'room without zone')."""
+        zone_of_room = {}
+        for z in self.objects("THERMAL_ZONE"):
+            for r in self.refs(z, "composed_of"):
+                zone_of_room[r.get("rid")] = f"zone {field_text(z, 'id')}"
+        ctx = {}
+        for r in self.objects("ROOM"):
+            what = zone_of_room.get(r.get("rid"))
+            if what is None:
+                like = self.refs(r, "behave_like")
+                what = f"behaves like {field_text(like[0], 'id')}" if like else "room without zone"
+            for c in self.refs(r, "represented_by_cell") + self.refs(r, "has_inner_shell"):
+                ctx[c.get("rid")] = (field_text(r, "id"), what)
+        return ctx
+
+    def _face_z(self, face) -> tuple[float, float] | None:
+        zs = [
+            _num(field_text(g, "z"))
+            for edge in self.refs(face, "has_edge")
+            for v in self.refs(edge, "has_vertex")
+            for g in self.refs(v, "has_geometry")
+        ]
+        zs = [z for z in zs if z is not None]
+        return (min(zs), max(zs)) if zs else None
+
+    def boundary(self, construction, ctx=None, room_z=None) -> str:
+        """Where a construction or window sits, from the rooms on its two sides.
+
+        One side without a room is the building envelope: 'external wall', 'roof (to outside)'
+        or 'floor (to outside/ground)' by orientation. Both sides in rooms: 'between zones',
+        'within zone', or 'to adjacent room (...)' when one side is a room outside any zone.
+        """
+        ctx = ctx if ctx is not None else self._room_context()
+        face = self.refs(construction, "represented_by")
+        if not face:
+            return "unknown"
+        sides = [field_text(s, "faces_cell") for s in self.refs(face[0], "has_face_side")]
+        rooms = [ctx.get(c) for c in sides if c and c != NULL]
+        rooms = [r for r in rooms if r]
+        if len(rooms) >= 2:
+            a, b = rooms[0][1], rooms[1][1]
+            if a.startswith("zone ") and b.startswith("zone "):
+                return "within zone" if a == b else "between zones"
+            other = a if not a.startswith("zone ") else b
+            return f"to adjacent room ({other})"
+        # Building envelope. Envelope of a room outside any zone is marked: it does not bound a zone.
+        suffix = "" if not rooms or rooms[0][1].startswith("zone ") else f" of adjacent room ({rooms[0][1]})"
+        zr = self._face_z(face[0])
+        if zr is None or zr[1] - zr[0] > 1e-6:
+            return "external wall" + suffix
+        if room_z is not None and rooms:
+            lo, hi = room_z.get(rooms[0][0], (None, None))
+            if lo is not None and abs(zr[0] - lo) < 1e-6:
+                return "floor (to outside/ground)" + suffix
+            if hi is not None and abs(zr[0] - hi) < 1e-6:
+                return "roof (to outside)" + suffix
+        return "horizontal (to outside)" + suffix
+
+    def _room_z(self) -> dict[str, tuple[float, float]]:
+        """room id -> (lowest z, highest z) of its outer cell."""
+        out = {}
+        for r in self.objects("ROOM"):
+            cells = self.refs(r, "represented_by_cell")
+            zs = []
+            for c in cells:
+                for side in self.refs(c, "bounded_by"):
+                    for face in self.refs(side, "has_face"):
+                        zr = self._face_z(face)
+                        if zr:
+                            zs += list(zr)
+            if zs:
+                out[field_text(r, "id")] = (min(zs), max(zs))
         return out
 
     def _room_info(self, room) -> RoomInfo:
@@ -288,7 +390,12 @@ class Model:
         }
 
     def constructions(self) -> list[dict]:
-        """Opaque constructions and windows/doors grouped by element type: count, total area, U-value."""
+        """Constructions and windows/doors grouped by element type and boundary: count, area, U-values.
+
+        U-values are BSim's own (stored, computed from the database build-up incl. surface
+        resistances of the finishes). A construction without element type gets BSim's default 1.0.
+        """
+        ctx, room_z = self._room_context(), self._room_z()
         groups: dict[tuple, dict] = {}
         for tag, kind in (("CONSTRUCTION", "construction"), ("WINDOOR", "window_door")):
             for c in self.objects(tag):
@@ -296,17 +403,23 @@ class Model:
                 tname = (field_text(types[0], "name") or field_text(types[0], "id")) if types else "(no type)"
                 face = self.refs(c, "represented_by")
                 area = (_num(field_text(face[0], "area")) or 0.0) if face else 0.0
-                key = (kind, tname)
-                g = groups.setdefault(key, {"kind": kind, "type": tname, "count": 0, "area": 0.0, "u_values": set()})
+                where = self.boundary(c, ctx, room_z)
+                g = groups.setdefault((kind, tname, where), {
+                    "kind": kind, "type": tname, "boundary": where, "count": 0, "area": 0.0,
+                    "u_values": set(), "ids": []})
                 g["count"] += 1
                 g["area"] += area
-                g["u_values"].add(field_text(c, "u_value"))
+                u = _num(field_text(c, "u_value"))
+                if u is not None:
+                    g["u_values"].add(round(u, 3))
+                if field_text(c, "id"):
+                    g["ids"].append(field_text(c, "id"))
         out = []
         for g in groups.values():
             g["area"] = round(g["area"], 2)
-            g["u_values"] = sorted(v for v in g["u_values"] if v)
+            g["u_values"] = sorted(g["u_values"])
             out.append(g)
-        return sorted(out, key=lambda g: (g["kind"], -g["area"]))
+        return sorted(out, key=lambda g: (g["kind"], g["boundary"], -g["area"]))
 
     def params_lists(self) -> list[dict]:
         out = []

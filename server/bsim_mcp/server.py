@@ -22,6 +22,30 @@ def _error(e: Exception) -> dict:
     return {"ok": False, "error": str(e)}
 
 
+def _short(items: list[str], n: int = 5) -> list[str]:
+    return items if len(items) <= n else [*items[:n], f"... {len(items) - n} more"]
+
+
+def _room(r) -> dict:
+    return {"id": r.id, "rid": r.rid, "floor_area_m2": round(r.floor_area, 2), "net_volume_m3": round(r.volume, 2)}
+
+
+def _zone_summary(z) -> dict:
+    active = [s for s in z.systems if s["active"]]
+    out = {
+        "id": z.id,
+        "rid": z.rid,
+        "rooms": [r.id for r in z.rooms],
+        "floor_area_m2": round(z.floor_area, 2),
+        "net_volume_m3": round(z.volume, 2),
+        "active_systems": [f"{s['type']} ({s['id']})" for s in active],
+        "inactive_systems": len(z.systems) - len(active),
+    }
+    if z.adjacent_rooms:
+        out["adjacent_rooms_behaving_like_zone"] = [r.id for r in z.adjacent_rooms]
+    return out
+
+
 @mcp.tool()
 def bsim_info() -> dict:
     """Check the connection to BSim: returns the BSimCLI.exe path (from BSIM_CLI_PATH) and the BSim version."""
@@ -55,25 +79,21 @@ def describe_model(path: str) -> dict:
         "weather_file": m.weather_file(),
         "database": project.get("database"),
         "location": m.location(),
-        "zones": [
-            {
-                "id": z.id,
-                "rid": z.rid,
-                "rooms": len(z.rooms),
-                "floor_area_m2": round(z.floor_area, 2),
-                "net_volume_m3": round(z.volume, 2),
-                "systems": [f"{s['type']}{'' if s['active'] else ' (inactive)'}" for s in z.systems],
-            }
-            for z in zones
-        ],
+        "zones": [_zone_summary(z) for z in zones],
         "totals": {
             "zones": len(zones),
             "floor_area_m2": round(sum(z.floor_area for z in zones), 2),
             "net_volume_m3": round(sum(z.volume for z in zones), 2),
         },
         "constructions": [
-            {"kind": c["kind"], "type": c["type"], "count": c["count"], "area_m2": c["area"], "u_values": c["u_values"]}
+            {"kind": c["kind"], "type": c["type"], "boundary": c["boundary"], "count": c["count"],
+             "area_m2": c["area"], "u_values": c["u_values"], "ids": _short(c["ids"])}
             for c in m.constructions()
+        ],
+        "notes": [
+            "U-values are BSim's own, computed from the database build-up incl. surface resistances; "
+            "a construction without element type gets BSim's default U = 1.0.",
+            "floor_area/net_volume are of the zone's own rooms; adjacent_rooms only follow the zone's temperature.",
         ],
         "result_lists": [{"name": p["name"], "variables": len(p["variables"])} for p in m.params_lists()],
     }
@@ -95,10 +115,8 @@ def list_zones(path: str) -> dict:
                 "rid": z.rid,
                 "floor_area_m2": round(z.floor_area, 2),
                 "net_volume_m3": round(z.volume, 2),
-                "rooms": [
-                    {"id": r.id, "rid": r.rid, "floor_area_m2": round(r.floor_area, 2), "net_volume_m3": round(r.volume, 2)}
-                    for r in z.rooms
-                ],
+                "rooms": [_room(r) for r in z.rooms],
+                "adjacent_rooms_behaving_like_zone": [_room(r) for r in z.adjacent_rooms],
                 "systems": z.systems,
             }
             for z in m.zones()

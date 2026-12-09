@@ -45,3 +45,18 @@
 - `describe_model` på Office2 fylder ca. 2 kB JSON: periode, options i klartekst, vejrfil, database, zoner (areal, nettovolumen, systemer), konstruktioner pr. type (antal, areal, U) og resultatlister.
 - `.gitattributes`: model-, database- og datafiler må ikke få ændret linjeskift af git.
 - Tests: 50 grønne med BSimCLI og 47 + 3 skip uden. Alle 5 værktøjer er synlige over MCP (stdio).
+
+### CHECKPOINT 2 – tilbagemelding og rettelser
+Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1. Modellen er kopieret til `examples/Testroom_8.26.12.1.bsimxml`.
+- **Fejl rettet: zone-medlemskab.** `behave_like`-rum er virtuelle nabo-zoner, ikke en del af zonen (bekræftet i TSBI5). Office2's zone er 19,59 m² og ikke 90,07 m². Nabo-rummene vises nu for sig.
+- **Vindue U = 0,23:** Parseren læser det rigtige felt. Det er BSim's egen gemte værdi for vinduet "Hole" (LavE i træramme) i *indervæggen mellem de to zoner*. Den gamle 7.23-model med SBIDATA havde 1,649. **Åbent:** Er 0,23 en BSim-fejl i 8.26.12.1 eller i BSim2011.disdb?
+- **U = 5,0/5,7** er BSim's egen beregning: uisoleret beton og `r = 0.04` på begge sider. Formlen er verificeret i en test.
+- **Periode til 2011.12.29** er modellens egen `end_time` og bliver ikke klippet af. Resultatfilen har 8712 timer.
+- **ThermalZone351 uden systemer** passer: zonen har ingen `has_service` i filen.
+- **Forbedringer:**
+  - Tal er nu tal, også i get_element og xpath_query.
+  - Alle 15 systemtyper har navne, og aktive systemer vises med id.
+  - Inaktive systemer vises kun som et antal.
+  - Konstruktioner grupperes efter placering (ydervæg, gulv, tag, mellem zoner, mod nabo-rum og klimaskærm for nabo-rum).
+- De 8 "(no type)"-konstruktioner i Office2 er gulve og lofter i nabo-rummene (BSim's standard U = 1,0).
+- Tests: 61 grønne.
