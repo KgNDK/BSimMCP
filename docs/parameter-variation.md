@@ -136,3 +136,37 @@ Det oprindelige værktøj er en lokal Dash-app. Pluginnet laver i stedet én sel
 
 Den globale TOM med fællesmængde over alle outputs bruges ikke, fordi Dash-appen viser den lokale pr.
 output. Konvergensplottene (matplotlib) er udeladt.
+
+## Målsøgning (`find_value`, v0.3 fase 3)
+
+- **Spørgsmål:** Hvilken værdi af én parameter, tættest på den foretrukne ende af [low, high],
+  opfylder stadig alle krav? Fx laveste luftskifte eller flest personer.
+- **Metode:**
+  - Første runde simulerer `workers` jævnt fordelte værdier inkl. begge ender.
+  - Hver runde finder derefter det interval, hvor kravene skifter fra ikke opfyldt til opfyldt
+    (set fra den foretrukne ende), og simulerer `workers` værdier inde i det.
+  - Søgningen stopper, når intervallet er ét `step` bredt.
+  - Alle værdier ligger på gitteret `low + k·step`.
+  - Den bruger samme kørsel som variationer (forskudt start, vagthund og genkørsel ved NaN) og
+    samme verifikation af modelkopier (`write_variant`).
+- **Antagelse:** Effekten er monoton. Skifter de testede værdier mere end én gang mellem
+  opfyldt og ikke opfyldt, meldes det i `note`.
+- **Mappe:** `<model>/searches/<model>_<tid>/` med `search.json`, `models/x_<værdi>.xml` og
+  `runs/`. Der simuleres kun de variabler, kravene bruger.
+- **Verificeret med BSimCLI:**
+
+  | Model | Spørgsmål | Svar | Forbrug |
+  |---|---|---|---|
+  | Office2 | Største `LIGHTING/general`, der giver qLighting ≤ 150 kWh/år | 0,08 kW (141,5 kWh; 0,09 giver 154,5) | 9 simuleringer, 3 runder, 11 s |
+  | Brugerens Baseline.xml | Flest personer med ≤ 150 timer over 27 °C i brugstiden | 6 personer (127 t; 7 giver 156) | 7 simuleringer, 2 runder, 6 s |
+
+  Office2 er lineær (37,3 + 1302·general kWh), hvilket giver 232,6 kWh ved 0,15 som i originalen.
+
+## Pareto-front (`variation_pareto`)
+
+- Fronten består af de modeller (basis undtaget), som ingen anden model er mindst lige så god
+  som på alle mål og bedre end på mindst ét. Målene er `min` eller `max` pr. kolonne.
+- Kolonnerne kommer fra `variation_results` (samme `metrics` og `time`).
+- Resultatet skrives som `pareto.csv` (semikolon, UTF-8 med BOM til Excel).
+- På brugerens 80 modeller med timer over 27 °C og maks. temperatur er fronten én model, fordi
+  de to mål hænger tæt sammen. Det er forventeligt.

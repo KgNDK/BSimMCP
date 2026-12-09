@@ -144,3 +144,9 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
   - BSim har ingen helligdage.
   - Office2's "All winter" (måned 1-4 10-12 + uge 1-53) er aktiv hele året. `describe_schedules` markerer den slags.
 - Verificeret med BSimCLI: timenummereringen ("9-16" = timerne 9–16) og lukkede uger (0 i ugerne, resten uændret).
+
+## v0.3 fase 3 – målsøgning og Pareto
+- `find_value` og `find_value_status`: parallel intervalindsnævring mod krav (max/min på nøgletal med tidsfilter) og rapport om ikke-monoton effekt. Kører i baggrunden.
+- `variation_pareto`: ikke-dominerede modeller i en variation, også skrevet som `pareto.csv`.
+- `variation.write_variant` er trukket ud af `create`, så variation og målsøgning verificerer modelkopier ens.
+- Verificeret med BSimCLI på Office2 (0,08 kW på 9 kørsler) og brugerens Baseline (6 personer på 7 kørsler).

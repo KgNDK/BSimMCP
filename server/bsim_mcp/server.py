@@ -754,6 +754,86 @@ def variation_pcp(variation_dir: str, metrics: list[dict] | None = None, time: s
     return res
 
 
+
+# ---- goal seeking and trade-offs ---------------------------------------------------------------------
+
+@mcp.tool()
+def find_value(path: str, xpath: str | list[str], low: float, high: float, requirements: list[dict],
+               prefer: str = "low", step: float | None = None, time: str | dict = "all", workers: int = 4,
+               wait_seconds: float = 300, output_dir: str | None = None) -> dict:
+    """Goal seek: the value of one input closest to the preferred end of [low, high] that still
+    meets every requirement, found by simulating a few values per round in parallel and
+    narrowing down to one step. Example: the lowest basic air change that keeps hours above
+    27 °C in use <= 100 -> xpath "/DIS2/INFILTRATION/basic_air_change", low 0.1, high 2,
+    prefer "low", step 0.05, time "inuse", requirements [{"variable": "Top", "object":
+    "ThermalZone1", "evaluation": "hours_above", "value": 27, "max": 100}].
+    xpath: field(s) set to the value (all hits; a list moves several together). requirements:
+    variable/object/evaluation/value as in variation_results plus "max" (result <= max) or
+    "min" (result >= min); all must hold. time: as in variation_results. Assumes the effect is
+    monotonic; if the tested values switch between met and unmet more than once it says so.
+    Runs in the background; waits up to wait_seconds, then returns the progress. Follow up with
+    find_value_status(dir). The input model is never changed; every tested model and run is in
+    <model folder>/searches/<model>_<time>/, and result.model is the model with the found value."""
+    from bsim_mcp.adapter import goalseek as gs
+    try:
+        sdir = gs.create(path, xpath, low, high, requirements, time, prefer, step, output_dir)
+        gs.run(sdir, workers)
+        gs.wait(sdir, min(max(wait_seconds, 0), 3000))
+        return {"ok": True, **gs.summary(sdir)}
+    except (gs.SearchError, pv.VariationError, ModelError, cli.BSimCliNotConfigured, OSError) as e:
+        return _error(e)
+
+
+@mcp.tool()
+def find_value_status(search_dir: str, wait_seconds: float = 0) -> dict:
+    """Progress or result of a find_value search: state (running/done/error), every tested
+    value with its results, and the result (value, model, results) when done."""
+    from bsim_mcp.adapter import goalseek as gs
+    try:
+        gs.wait(search_dir, min(max(wait_seconds, 0), 3000))
+        return {"ok": True, **gs.summary(search_dir)}
+    except gs.SearchError as e:
+        return _error(e)
+
+
+@mcp.tool()
+def variation_pareto(variation_dir: str, objectives: list[dict], metrics: list[dict] | None = None,
+                     time: str | dict = "all", max_rows: int = 20) -> dict:
+    """Trade-offs in a run variation: the models that no other model beats on every objective
+    (the Pareto front), e.g. fewest hours above 27 °C AND least heating. objectives:
+    [{"metric": "<column name from variation_results>", "direction": "min" | "max"}, ...] (2 or
+    more). metrics and time as in variation_results (they define the columns). Returns the
+    front sorted by the first objective, with inputs and objective values, and writes
+    <variation>/pareto.csv."""
+    import csv
+    from bsim_mcp.adapter import goalseek as gs
+    try:
+        if len(objectives) < 2:
+            raise gs.SearchError("Give at least two objectives (one objective has a single best model)")
+        r = pv.aggregate(variation_dir, metrics, time, "pareto_data")
+        tbl = r["_table"]
+        front = gs.pareto(tbl, objectives)
+    except (gs.SearchError, pv.VariationError, ResultsError, OSError) as e:
+        return _error(e)
+    h = tbl["header"]
+    params = [p["name"] for p in tbl["parameters"]]
+    obj_cols = [o["metric"] for o in objectives]
+    first = h.index(obj_cols[0])
+    sign = 1 if objectives[0].get("direction", "min") == "min" else -1
+    front.sort(key=lambda i: sign * tbl["rows"][i][first])
+    rows = [{"model": tbl["rows"][i][0], **{p: tbl["rows"][i][h.index(p)] for p in params},
+             **{c: round(tbl["rows"][i][h.index(c)], 2) for c in obj_cols}} for i in front]
+    out_csv = Path(r["xlsx"]).parent / "pareto.csv"
+    with out_csv.open("w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]) if rows else ["model"], delimiter=";")
+        w.writeheader()
+        w.writerows(rows)
+    return {"ok": True, "models_compared": sum(1 for b in tbl["baseline"] if not b), "front_size": len(rows),
+            "objectives": [f"{o['metric']} ({o.get('direction', 'min')})" for o in objectives],
+            "front": rows[:max_rows], "csv": str(out_csv),
+            **({"more": f"{len(rows) - max_rows} more in the csv"} if len(rows) > max_rows else {})}
+
+
 def main() -> None:
     mcp.run()
 

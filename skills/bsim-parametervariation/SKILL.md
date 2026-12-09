@@ -1,6 +1,6 @@
 ---
 name: bsim-parametervariation
-description: Parametervariation og følsomhedsanalyse med BSim (bsim-plugin) – mange varianter af én basismodel (Sobol, tilfældig eller fuldfaktoriel), kørt parallelt med BSimCLI, med resultattabel til Excel og Data Explorer og rangering af hvilke parametre der betyder mest. Brug når brugeren vil variere en eller flere parametre, lave en parameterstudie, følsomhedsanalyse, Monte Carlo, Sobol-sampling, "prøve mange kombinationer", eller nævner BSim Parameter Variation, BSim manager, OATBSim eller InputMatrix.
+description: Parametervariation, følsomhedsanalyse og målsøgning med BSim (bsim-plugin) – mange varianter af én basismodel (Sobol, tilfældig eller fuldfaktoriel), kørt parallelt med BSimCLI, med resultattabel til Excel og Data Explorer, rangering af hvilke parametre der betyder mest, Pareto-front og målsøgning (mindste/største værdi, der opfylder et krav). Brug når brugeren vil variere en eller flere parametre, lave en parameterstudie, følsomhedsanalyse, Monte Carlo, Sobol-sampling, "prøve mange kombinationer", finde "hvor lavt/højt kan X være, før kravet ikke holder", afveje to mål mod hinanden, eller nævner BSim Parameter Variation, BSim manager, OATBSim eller InputMatrix.
 ---
 
 # Parametervariation med BSim
@@ -15,6 +15,8 @@ efterbehandlingsscriptet. Alt kører gennem fire værktøjer:
 | 3. Følg med | `get_variation_status(dir)` |
 | 4. Saml resultaterne | `variation_results(dir, metrics, time)` |
 | 5. Udforsk interaktivt (PCP) | `variation_pcp(dir, metrics, time, color_by)` |
+| 6. Kompromiser mellem mål (Pareto) | `variation_pareto(dir, objectives, metrics, time)` |
+| Én parameter mod et krav (målsøgning) | `find_value(path, xpath, low, high, requirements, prefer, step, time)` + `find_value_status(dir)` |
 
 Detaljer og kilder står i `docs/parameter-variation.md`.
 
@@ -96,6 +98,35 @@ Fortæl kort, hvad siden kan:
 I svaret skal du nævne de 2–3 største input pr. nøgletal fra `tom` og sammenligne dem med Dummy.
 Spearman ρ fra `variation_results` viser retningen (op eller ned). TOM viser styrken, også når
 sammenhængen ikke er monoton.
+
+## Målsøgning: "hvor lavt/højt kan X være?"
+
+Brug `find_value`, når spørgsmålet er én værdi mod et krav, fx "hvor lille et luftskifte holder
+timer over 27 °C i brugstiden ≤ 100?" eller "hvor mange personer kan rummet have?". Det kræver
+langt færre kørsler end en variation.
+
+- `prefer` er den ende af intervallet, brugeren helst vil have:
+  - `"low"`: billigst eller mindst, fx luftskifte, effekt eller vinduesareal.
+  - `"high"`: mest, fx antal personer eller intern last.
+- `step` er den ønskede præcision, fx 0.05 h⁻¹ eller 1 person.
+- `requirements` har samme felter som `metrics` plus `max` eller `min`. Alle krav skal holde.
+  Brug `time="inuse"` for vejledningernes brugstid.
+- Svaret giver værdien, den nærmeste værdi, der ikke opfylder kravet (`unmet_neighbour`), alle
+  testede værdier og modellen med den fundne værdi (`result.model`). Den model kan bruges videre.
+- `found: false` med "no value in the range" betyder, at kravet ikke kan nås inden for
+  intervallet. Sig det, og foreslå et større interval eller en anden parameter.
+- En `note` om "not monotonic" betyder, at effekten skifter retning. Sig det, og vis de testede
+  værdier.
+- Søgningen kører i baggrunden. Svarer `find_value` med `state: running`, så kald
+  `find_value_status(dir, wait_seconds=300)`.
+
+## Pareto: to mål mod hinanden
+
+`variation_pareto` på en kørt variation giver de modeller, som ingen anden model slår på alle
+mål, fx færrest timer over 27 °C **og** mindst varmeforbrug. Kolonnenavnene kommer fra
+`variation_results`. Vis fronten som en tabel, og forklar kompromiset ("for at komme under X
+timer koster det Y kWh"). Er fronten én model, så hænger målene sammen, og der er ikke noget
+kompromis.
 
 ## Faldgruber
 

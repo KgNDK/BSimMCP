@@ -314,29 +314,8 @@ def create(source: str | Path, parameters: list[dict], samples: int = 20, sampli
     first = start_row if sampling.lower() != "grid" else 1
     for k, (seeds, vals) in enumerate(zip(rows, values)):
         mid = model_id(first + k)
-        m = Model(src_path, raw)
-        expected = set()
-        try:
-            for p in params:
-                for x in p.xpaths:
-                    for c in m.set_value(x, fmt(vals[p.name])):
-                        if c["old"] != c["new"]:
-                            expected.add((c["rid"], c["object"], c["field"]))
-        except ModelError as e:
-            raise VariationError(f"Model {mid}: {e}") from None
-        target = m.save_as(vdir / "models" / f"{mid}{ext}")
-        check = Model.load(target)
-        new_issues = [i for i in check.validate() if json.dumps(i, sort_keys=True) not in base_issues]
-        d = diff(base, check, limit=len(expected) + 10)
-        want = {(r, f) for r, o, f in expected if o not in GEOMETRY}
-        want_geo = sum(1 for _, o, _ in expected if o in GEOMETRY)
-        actual = {(x["object"].split()[0], x["field"]) for x in d["changed"] if "field" in x}
-        s = d["summary"]
-        if (new_issues or actual != want or s["changed_fields"] != len(want) or s["changed_geometry_fields"] != want_geo
-                or s["added_objects"] or s["removed_objects"]):
-            target.unlink(missing_ok=True)
-            raise VariationError(f"Model {mid} failed verification (validation {new_issues[:3]}, "
-                                 f"changed {s['changed_fields']} fields, expected {len(want)}); stopped")
+        changes = [(x, fmt(vals[p.name])) for p in params for x in p.xpaths]
+        target = write_variant(src_path, raw, base, base_issues, changes, vdir / "models" / f"{mid}{ext}", mid)
         models.append({"id": mid, "file": target.name, "seeds": {str(d_): round(s, 6) for d_, s in seeds.items()},
                        "values": {k_: (v if isinstance(v, (int, float, str)) or v is None else str(v))
                                   for k_, v in vals.items()}})
@@ -352,6 +331,35 @@ def create(source: str | Path, parameters: list[dict], samples: int = 20, sampli
     save_spec(vdir, spec)
     write_input_matrix(vdir, spec)
     return {"dir": vdir, "spec": spec, "params": params, "warnings": warnings_}
+
+
+def write_variant(src_path: Path, raw: bytes, base: Model, base_issues: set[str], changes: list[tuple[str, str]],
+                  target: Path, label: str) -> Path:
+    """Write a copy of the source model with the given (xpath, value) changes and verify it: no new
+    validation issues, and it differs from the source in exactly the changed fields."""
+    m = Model(src_path, raw)
+    expected = set()
+    try:
+        for x, v in changes:
+            for c in m.set_value(x, v):
+                if c["old"] != c["new"]:
+                    expected.add((c["rid"], c["object"], c["field"]))
+    except ModelError as e:
+        raise VariationError(f"Model {label}: {e}") from None
+    target = m.save_as(target)
+    check = Model.load(target)
+    new_issues = [i for i in check.validate() if json.dumps(i, sort_keys=True) not in base_issues]
+    d = diff(base, check, limit=len(expected) + 10)
+    want = {(r, f) for r, o, f in expected if o not in GEOMETRY}
+    want_geo = sum(1 for _, o, _ in expected if o in GEOMETRY)
+    actual = {(x["object"].split()[0], x["field"]) for x in d["changed"] if "field" in x}
+    s = d["summary"]
+    if (new_issues or actual != want or s["changed_fields"] != len(want) or s["changed_geometry_fields"] != want_geo
+            or s["added_objects"] or s["removed_objects"]):
+        target.unlink(missing_ok=True)
+        raise VariationError(f"Model {label} failed verification (validation {new_issues[:3]}, "
+                             f"changed {s['changed_fields']} fields, expected {len(want)}); stopped")
+    return target
 
 
 def save_spec(vdir: Path, spec: dict) -> None:
