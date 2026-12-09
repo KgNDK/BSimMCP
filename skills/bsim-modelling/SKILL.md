@@ -1,0 +1,116 @@
+---
+name: bsim-modelling
+description: Arbejd med BSim-bygningsmodeller (.xml, .disxml, .bsimxml) gennem bsim-plugin – læs og beskriv en model, find objekter og værdier, lav ændringer i en kopi, simulér med BSimCLI og sammenlign varianter. Brug når brugeren nævner BSim, en BSim-model, termisk simulering, zoner, konstruktioner, systemer eller vil ændre en parameter og se effekten.
+---
+
+# Modellering med BSim
+
+Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. Andre skills:
+- `bsim-tjek`: tjek mod branchevejledningerne for indeklima.
+- `bsim-resultater`: tabeller med nøgletal.
+- `bsim-grafer`: grafer.
+
+## Grundregler
+
+1. **Inputmodellen ændres aldrig.** `set_value` skriver `model__v2.<ext>`, `__v3`, … og
+   `run_simulation` simulerer en kopi i `runs/`. Sig til brugeren, hvilken fil der er ny.
+2. **Gæt ikke på felter.** Slå op med `get_element` eller `xpath_query`, før du ændrer noget, og vis
+   den gamle værdi.
+3. **Svar kort:** konklusion, nøgletal og filstier. Vis aldrig rå tidsserier.
+
+## Typisk arbejdsgang
+
+| Trin | Værktøj |
+|---|---|
+| Virker forbindelsen? | `bsim_info` |
+| Overblik over modellen | `describe_model(path)` |
+| Zoner, rum og systemer | `list_zones(path)` |
+| Ét objekt med alle felter | `get_element(path, "#253")` eller `get_element(path, "HeatingCtrl578")` |
+| Søgning | `xpath_query(path, "/DIS2/HEATING_CTRL/set_point")` |
+| Tjek for fejl | `check_model(path, room_types)` (skill `bsim-tjek`) |
+| Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
+| Hvad blev ændret? | `diff_models(original, kopi)` |
+| Simulér | `run_simulation(path)`. Kører den længe, så brug `get_simulation_status(run_dir)` |
+| Nøgletal | `summarize_results(run_dir)` |
+| Graf eller CSV | `results_series`, `export_results` |
+
+**Sammenligning af varianter:**
+1. Ændr kopien.
+2. Simulér både original og kopi.
+3. Kør `summarize_results` på begge.
+4. Vis én tabel med Δ. Skriv altid, hvad der blev ændret (felt, gammel → ny værdi).
+
+## Modellens opbygning (det vigtigste)
+
+- **Rodelementet er `<DIS2>`.** Alle objekter ligger fladt under det. Objekter har `rid="#n"`
+  (unik nøgle) og et `<id>`-navn, som **ikke** er unikt. Referencer skrives `#n`, lister er adskilt
+  af mellemrum, `$` betyder ingen, og enums skrives `.X.`.
+- **Zoner er `THERMAL_ZONE`.** Zonens rum står **kun** i `composed_of`.
+  - Rum med `behave_like` er nabo-rum (virtuelle zoner) og hører ikke til zonen.
+  - Gulvareal og nettovolumen regnes ud fra rummets indre skal (`describe_model` viser dem).
+- **`u_value` beregnes af BSim** ud fra konstruktionens opbygning i databasen og kan ikke sættes.
+  Skal U-værdien ændres, skal opbygningen ændres i BSim's database.
+- **Systemer** (`SYSTEM` → én komponent + en ordnet liste af `SCHEDULE`) er detaljeret i
+  `docs/bsim-systems.md`:
+  - **Alle laster er absolutte pr. zone.** `PEOPLE_LOAD/number_of_people` er et antal personer, og
+    `EQUIPMENT/heat_load` og `LIGHTING/task`, `general` er kW for hele zonen. Kun `HEATING`/`COOLING`
+    kan være W/m² (`unit = 1`).
+  - Den første `SCHEDULE`, hvis `TIME_DEFINITION` passer, bestemmer timen. Passer ingen, er
+    systemet slukket. En `TIME_DEFINITION` uden måned og uge er aldrig aktiv.
+  - `DAY_PROFILE` har procent pr. time. Time n er timen, der slutter kl. n.
+  - `SYSTEM/active = 0` betyder, at systemet slet ikke simuleres.
+- **Periode:** `DIS_PROJECT/start_time` og `end_time` (fx `2011.1.1`–`2011.12.31`). `options` er en
+  bitmaske, som `describe_model` afkoder.
+- **CO₂ ude:** `SITE/co2`. Modeller fra BSim 7.16 har 350 ppm, mens nye har 400 ppm. Værdien følger
+  med, når en gammel model gemmes i en ny version.
+- **Vejrfil:** `SITE/weather_file`. BSimCLI leder først efter den gemte sti og derefter i
+  `<BSim>\Climate\`.
+
+## Ændringer med `set_value`
+
+- XPath skal ramme **feltelementer**, fx:
+  - `/DIS2/HEATING_CTRL[id='HeatingCtrl578']/set_point`
+  - `/DIS2/SITE/co2`
+  - `/DIS2/SYSTEM[id='Venting']/active`
+
+  Rammer XPath'en flere elementer, ændres alle. Brug `[id='...']` for at ramme ét.
+- Tal skrives med decimalpunktum (`21.5`). En enum skal være en værdi, der allerede bruges i
+  modellen. Referencer skal findes.
+- Flere ændringer i én fil: `changes=[{"xpath": ..., "value": ...}, ...]`.
+- Afvises: `u_value`, `id` og nye objekter (pluginnet kan kun ændre eksisterende felter). Nye
+  systemer og konstruktioner laves i BSim.
+
+## Resultater
+
+- Resultatlisten (`PARAMS`) bestemmer, hvad BSimCLI skriver. Er listen tom, tilføjer pluginnet en
+  standardliste i kørselskopien:
+  - Top, TopMean, Co2, qHeating, qVenting, qSunRad, qPeople og qLighting pr. zone
+  - samt ExtTmp
+- Egne variabler: `run_simulation(path, variables=["TopMean", "SurfTmp1(Construction6)"])`. Navne
+  finder du med `list_result_variables`.
+  - Stavemåden skal være nøjagtig (`TzFloor`, ikke `Tzfloor`).
+  - Vejrobjektet hedder `[Outdoor]`.
+- Relevante nøgletal:
+  - timer over 26 °C og 27 °C (`summarize_results`, alle timer)
+  - de samme timer i brugstiden på TopMean (`check_results`)
+  - varmeforbrug i kWh og kWh/m²
+  - min/maks-temperatur
+- `summarize_results` tæller over **alle** timer. Vejledningernes krav gælder brugstiden. Brug
+  `check_results` til den vurdering.
+
+## Faldgruber
+
+- **`.dis`-filer** (STEP-tekst) understøttes ikke. Bed brugeren gemme som .xml, .disxml eller
+  .bsimxml i BSim.
+- **Database:** BSimCLI finder databasen ud fra den gemte sti eller i modellens mappe. Pluginnet
+  sender stien med, når en kopi køres fra en anden mappe.
+- **OneDrive:** `runs/` ved siden af modellen fylder 12–20 MB pr. kørsel (`.g97`). Brug
+  `runs_dir` til en lokal mappe, hvis modellen ligger i OneDrive.
+- **Mistænkelige værdier:** Undersøg modellen, før du konkluderer. Det kan fx være en opvarmet zone
+  med minimumstemperatur under 0 °C, CO₂ konstant ved udeniveau eller 0 kWh varme.
+  - Er systemet aktivt?
+  - Matcher skemaet?
+  - Er der en persontype (`people_type`)?
+  - Peger ventilationen på en FAN?
+
+  `check_model` finder de fleste af disse fejl.
