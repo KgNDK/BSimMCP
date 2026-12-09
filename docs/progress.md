@@ -95,3 +95,8 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 ### Fase 7 – Skill ✅
 - `skills/bsim-modelling/SKILL.md` indeholder grundregler, arbejdsgang (beskriv → ændr kopi → simulér → sammenlign), modellens opbygning med rettelserne fra checkpoints, `set_value`-regler, resultater og faldgruber.
 - `tests/test_skills.py` tjekker, at alle skills har frontmatter, og at hvert værktøj, de nævner, findes i serveren.
+
+### Fase 8 – Installation (i gang)
+- README er skrevet færdig: installation, eksempler, sikkerhed, værktøjer, skills, fejlfinding og dokumentation.
+- Kontrakttests mod BSimCLI er mærket `@pytest.mark.bsim` (springes over uden BSIM_CLI_PATH).
+- Push venter på afklaring: GitHub-repoet KgNDK/BSimMCP er **offentligt** og tomt.
