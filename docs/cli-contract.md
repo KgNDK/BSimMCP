@@ -87,7 +87,7 @@ BSim-regressionstestene nævner også `.dbk` som biprodukt. Den opstod ikke her.
 - Energikolonner (`q…kW`) er timemiddel i kW, altså kWh pr. time. De fleste har 6 decimaler, `qSunRad` har 3. Temperaturer har 2 decimaler.
 - Perioden følger `DIS_PROJECT/start_time`–`end_time`. For begge eksempler er den `2011.1.1`–`2011.12.29`, altså 8712 timer og ikke 8760.
 
-Målte tal: Office2 har 26 kolonner og 8712 rækker (1,7 MB). Testroom har 37 kolonner og 8712 rækker (2,8 MB).
+Målte tal: Office2 har 26 kolonner og 8712 rækker (1,7 MB). Testroom har 39 kolonner og 8712 rækker (2,8 MB). Kolonnetallet inkluderer de 4 tidskolonner.
 
 ## Køretid
 

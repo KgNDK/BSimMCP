@@ -32,3 +32,10 @@
 - `bsim_info` returnerer stien og BSim-versionen. BSimCLI.exe har ingen versionsressource, så versionen læses fra `BSim.exe` i samme mappe (8.26.12.1).
 - Verificeret: pytest 7/7 med BSimCLI og 6 + 1 skip uden. Et stdio-kald præcis som `.mcp.json` gav `tools: ['bsim_info']` og `bsim_version 8.26.12.1`. `claude plugin validate`: passed.
 - Mangler hos Mikkel: `BSIM_CLI_PATH` er ikke sat som brugervariabel endnu (`setx`, se README).
+
+### Fase 3 – Adapter-lag ✅
+- `adapter/cli.py`: `simulate()` kopierer modellen til en ny kørselsmappe (`<runs>/<model>_<tid>/`) og kører BSimCLI på kopien med timeout (600 s som standard). Exit codes oversættes til navn og besked. Ved fejl tilføjes de sidste linjer fra loggen, hvor BSimCLI skriver den konkrete årsag. Databasen findes, som BSimCLI ville finde den for den *oprindelige* placering, og gives med `--database`, så kopien kan simuleres.
+- `adapter/model.py`: lxml. Zoner = THERMAL_ZONE med rum fra både `composed_of` og `behave_like`. Nettovolumen kommer fra den indre skal. Gulvareal er summen af de vandrette flader i laveste niveau af den indre skal. `set_value` afviser `u_value`, `<id>`, ikke-felter og referencer, der ikke findes. `save_as` skriver aldrig over inputfilen. **En gemning uden ændringer er byte-identisk** (ISO-8859-1, CRLF, `<x></x>`, kommentarer).
+- `adapter/results.py`: læser `--results`-filen (cp1252, decimalkomma). Resuméet giver pr. objekt min/maks/middel, timer over grænser for °C og kWh-summer for kW.
+- Tests: 39 grønne med BSimCLI og 36 + 3 skip uden. Den rigtige kørsel bekræfter, at inputmappen er uændret.
+- Rettet: Testroom har 39 kolonner i resultatfilen (ikke 37 som skrevet i fase 1).
