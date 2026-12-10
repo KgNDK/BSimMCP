@@ -10,7 +10,10 @@ from typing import Annotated, Any
 import json
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
+import os
+import threading
 import time
+from datetime import datetime
 
 import anyio
 import anyio.to_thread
@@ -75,23 +78,96 @@ def _raise_on_failure(name: str, out):
     return out
 
 
+LOG_ENV = "BSIM_MCP_LOG"
+LOG_ARG_CHARS = 2000  # longer argument values are cut in the log
+_SESSION = f"{os.getpid()}-{datetime.now().strftime('%Y%m%dT%H%M%S')}"
+_LOG_LOCK = threading.Lock()
+
+
+def _log_file() -> Path | None:
+    """Where the call log goes: BSIM_MCP_LOG as a .jsonl file, or a folder that gets one file per
+    server process. None (no log) when the variable is not set."""
+    target = os.environ.get(LOG_ENV, "").strip()
+    if not target:
+        return None
+    p = Path(target).expanduser()
+    if p.suffix.lower() in (".jsonl", ".log", ".txt"):
+        return p
+    return p / f"bsim-mcp-{_SESSION}.jsonl"
+
+
+_NOT_ARGUMENTS = ("ctx", "answer")  # the MCP context and the elicitation answer of clean_runs
+
+
+def _log_value(v):
+    s = json.dumps(v, ensure_ascii=False, default=str)
+    return v if len(s) <= LOG_ARG_CHARS else s[:LOG_ARG_CHARS] + "..."
+
+
+def log_call(tool_name: str, kwargs: dict, started: datetime, seconds: float, out=None,
+             exc: BaseException | None = None) -> None:
+    """One JSONL line per tool call: when, which tool, arguments, duration and outcome. Never
+    raises: a log that cannot be written must not fail the call."""
+    try:
+        f = _log_file()
+        if f is None:
+            return
+        args = {k: _log_value(v) for k, v in kwargs.items() if k not in _NOT_ARGUMENTS}
+        if "answer" in kwargs and kwargs["answer"] is not None:
+            args["user_answer"] = type(kwargs["answer"]).__name__
+        line = {"ts": started.isoformat(timespec="milliseconds"), "session": _SESSION, "version": VERSION,
+                "tool": tool_name, "args": args, "seconds": round(seconds, 3)}
+        if exc is not None:
+            cancelled = isinstance(exc, anyio.get_cancelled_exc_class())
+            line.update(ok=False, error=("cancelled" if cancelled else f"{type(exc).__name__}: {exc}")[:500])
+        else:
+            failed = isinstance(out, dict) and out.get("ok") is False
+            line["ok"] = not failed
+            if failed:
+                line["error"] = str(out.get("error"))[:500]
+            if isinstance(out, dict) and "status" in out:
+                line["status"] = out["status"]
+            line["result_chars"] = len(json.dumps(out, ensure_ascii=False, default=str))
+        text = json.dumps(line, ensure_ascii=False, default=str) + "\n"
+        with _LOG_LOCK:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            with f.open("a", encoding="utf-8") as fh:
+                fh.write(text)
+    except Exception:  # noqa: BLE001 - logging is best effort
+        pass
+
+
 def tool(kind: str, title: str, name: str | None = None, errors: bool = True, output=None):
     """Register a function as an MCP tool with its title and annotations. The function itself is
     returned unchanged, so Python callers (tests, report.py) still get the {'ok': ...} dict.
     errors=False: 'ok: false' is an answer, not a failed call (e.g. the status of a failed run).
     output: a schema from schemas.py; default an open object. Either way the answer is also sent
-    as structuredContent."""
+    as structuredContent. Every MCP call is logged when BSIM_MCP_LOG is set (log_call)."""
     def register(fn):
         tool_name = name or fn.__name__
         check = _raise_on_failure if errors else (lambda _n, out: out)
         if getattr(fn, "__code__", None) and fn.__code__.co_flags & 0x80:  # coroutine function
             @functools.wraps(fn)
             async def wrapper(*a, **kw):
-                return check(tool_name, await fn(*a, **kw))
+                started, t0, out = datetime.now(), time.perf_counter(), None
+                try:
+                    out = await fn(*a, **kw)
+                except BaseException as e:
+                    log_call(tool_name, kw, started, time.perf_counter() - t0, exc=e)
+                    raise
+                log_call(tool_name, kw, started, time.perf_counter() - t0, out)
+                return check(tool_name, out)
         else:
             @functools.wraps(fn)
             def wrapper(*a, **kw):
-                return check(tool_name, fn(*a, **kw))
+                started, t0, out = datetime.now(), time.perf_counter(), None
+                try:
+                    out = fn(*a, **kw)
+                except BaseException as e:
+                    log_call(tool_name, kw, started, time.perf_counter() - t0, exc=e)
+                    raise
+                log_call(tool_name, kw, started, time.perf_counter() - t0, out)
+                return check(tool_name, out)
         returns = output or dict[str, Any]
         wrapper.__annotations__ = {**fn.__annotations__, "return": returns}
         wrapper.__signature__ = inspect.signature(fn, eval_str=True).replace(return_annotation=returns)
