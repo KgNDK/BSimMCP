@@ -28,7 +28,7 @@ def test_prompts(mode):
         bare = await c.get_prompt("tjek", {"model": OFFICE})
         return prompts, tjek, bare
     prompts, tjek, bare = call(f, mode)
-    assert set(prompts) == {"simuler", "tjek", "rapport", "sammenlign", "variation", "oprydning"}
+    assert set(prompts) == {"simuler", "tjek", "fejlfind", "rapport", "sammenlign", "variation", "oprydning"}
     assert all(p.title and p.description for p in prompts.values())
     assert [(a.name, a.required) for a in prompts["tjek"].arguments] == [("model", True), ("rumtyper", False),
                                                                           ("klasse", False)]

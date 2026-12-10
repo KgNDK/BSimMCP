@@ -17,6 +17,8 @@ import json
 import re
 from pathlib import Path
 
+from bsim_mcp import findings
+
 REPO = Path(__file__).resolve().parents[1]
 EVAL = REPO / "eval"
 
@@ -36,15 +38,7 @@ CHECK_FIELDS = {
 }
 
 FINDINGS_RE = re.compile(r"<fund>\s*(.*?)\s*</fund>", re.S | re.I)
-FINDINGS_INSTRUCTION = """Afslut dit svar med alle de fejl og mangler, du har fundet i modellen, som JSON mellem <fund> og </fund>:
-
-<fund>
-{"fund": [{"zone": "<zone-id eller null>", "felt": "<OBJEKTTYPE/felt>", "problem": "<kort beskrivelse>"}]}
-</fund>
-
-- zone: id på den termiske zone (fx ThermalZone246), eller null når fundet gælder hele modellen (vejrfil, periode, CO₂ ude).
-- felt: BSim-objekttypen og feltet, der skal rettes, fx HEATING_CTRL/set_point, LIGHTING/general eller SYSTEM/active. Mangler der et system, så skriv systemtypen, fx HEATING.
-- Ét fund pr. problem. Tag kun fund med, du mener er reelle fejl eller mangler i modellen."""
+FINDINGS_INSTRUCTION = findings.FORMAT
 
 
 def load_catalogue(path: str | Path | None = None) -> dict:

@@ -13,6 +13,7 @@ from typing import Annotated
 from mcp.types import Completion, PromptReference, ResourceTemplateReference
 from pydantic import Field
 
+from bsim_mcp import findings
 from bsim_mcp.adapter import guidelines as G
 from bsim_mcp.server import mcp
 
@@ -50,6 +51,14 @@ def tjek(model: ModelPath, rumtyper: RoomTypes = "",
     return (f"Tjek BSim-modellen {model} mod branchevejledningen for indeklima. {_room_types_text(rumtyper)}{k} "
             "Kør check_model, ret ikke noget endnu, og vis fejl og advarsler med kilde og det BSim-felt, der skal "
             "rettes. Spørg derefter, om du skal simulere og vurdere overtemperatur og CO₂ (check_results).")
+
+
+@mcp.prompt(name="fejlfind", title="Find fejl i en model")
+def fejlfind(model: ModelPath,
+             rumtyper: Annotated[str, Field(description="Rumtype pr. zone, fx 'ThermalZone1=kontor, "
+                                                        "ThermalZone2=klasselokale'")]) -> str:
+    """Find fejl og mangler i modellens input, og afslut med en fast liste (zone, felt, problem)."""
+    return findings.task(model, rumtyper.strip())
 
 
 @mcp.prompt(name="rapport", title="Word-rapport af en kørsel")

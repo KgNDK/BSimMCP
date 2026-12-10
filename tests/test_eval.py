@@ -116,3 +116,23 @@ def test_bad_catalogue_is_refused(tmp_path):
     p.write_text(json.dumps(cat), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown fault NOPE"):
         E.load_catalogue(p)
+
+
+def test_fejlfind_prompt_names_no_tools_and_asks_for_the_format():
+    from bsim_mcp import extras
+    text = extras.fejlfind("C:/m/Office2.disxml", "ThermalZone246=kontor")
+    assert "C:/m/Office2.disxml" in text and "ThermalZone246=kontor" in text and "<fund>" in text
+    assert not any(t in text for t in server.TOOL_KINDS if len(t) > 6)  # works with and without the plugin
+
+
+def test_eval_score_cli(tmp_path, capsys):
+    import eval_score
+    facit = tmp_path / "f.json"
+    facit.write_text(json.dumps(FACIT), encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "result.txt").write_text('Svar.\n<fund>{"fund": [{"zone": "ThermalZone246", "felt": "LIGHTING/general", '
+                                    '"problem": "for meget lys"}]}</fund>', encoding="utf-8")
+    assert eval_score.main([str(run), str(facit)]) == 0
+    s = json.loads((run / "score.json").read_text(encoding="utf-8"))
+    assert s["tp"] == 1 and s["fejl"]["F2"] and json.loads((run / "fund.json").read_text(encoding="utf-8"))
