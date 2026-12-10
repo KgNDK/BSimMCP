@@ -47,6 +47,7 @@ Claude: 6 personer giver 127 timer; 7 personer giver 156. Fundet med 7 simulerin
 | ✏️ **Ændre den sikkert** | Sæt værdier, skift opbygning fra BSim-databasen, vejrfil eller periode, ret skemaer, luk uger (ferie), kopiér eller fjern systemer. Alt sker i en ny fil, som valideres og sammenlignes med originalen. |
 | ▶️ **Simulere** | Kører BSimCLI på en kopi i baggrunden med løbende fremdrift og finder selv årsagen, hvis noget går galt (manglende vejrfil, tom resultatliste, NaN-resultater). Kørsler kan stoppes undervejs. |
 | 📊 **Forstå resultaterne** | Nøgletal pr. zone, timer over 26/27 °C, energi pr. måned, varighedskurver og typiske døgn, klar til grafer og CSV. |
+| 🏗️ **Projektets grundlag** | Læser IFC-modeller (rum, arealer, vinduer pr. orientering, U-værdier og lag) og PDF-plantegninger (sider som billeder, målestok, rumnavne og arealer), og sammenligner BSim-modellen med IFC. |
 | ✅ **Tjekke mod branchevejledningen** | Personer, udstyr, belysning, ventilation, sætpunkter, brugstid, placering og vejrfil. Efter kørslen vurderes overtemperatur og CO₂ i brugstiden, med kilde og sidetal. |
 | 🎲 **Parametervariation** | Hundredvis af varianter med Sobol-, tilfældig eller fuldfaktoriel sampling, kørt parallelt. Viser følsomhed (Spearman ρ), Pareto-front og et interaktivt parallelkoordinatplot. |
 | 🎯 **Målsøgning** | Finder den højeste eller laveste værdi af en parameter, der stadig opfylder dine krav. |
@@ -169,6 +170,21 @@ flowchart LR
 | `list_weather_files` | Vejrfilerne i installationens Climate-mappe (station, placering, format, dage) |
 | `validate_model` | Tjekker, at referencer og feltlister er konsistente |
 | `diff_models` | Forskellen mellem to modeller (ændrede felter, tilføjede og fjernede objekter) |
+
+</details>
+
+<details>
+<summary><b>IFC og plantegninger</b></summary>
+
+| Værktøj | Formål |
+|---|---|
+| `read_ifc` | Overblik over en IFC-model: etager, rum (areal, volumen, anvendelse), udvendige vinduer og døre pr. orientering, konstruktioner med U-værdi og lag |
+| `ifc_spaces` | Alle rum med kilden til hver værdi (mængdesæt eller geometri) |
+| `ifc_element` | Ét IFC-element med materialer og alle egenskaber, slået op på GlobalId, `#id` eller navn |
+| `compare_ifc` | BSim-modellen mod IFC: rumareal og volumen samt areal og U-værdi pr. konstruktionstype, med afvigelser over en tolerance |
+| `read_drawing` | Plantegninger (PDF, PNG, JPG): siderne som billeder til Claude samt tekst, målestok og rumnavne med areal fra en vektor-PDF. Kan zoome ind på en del |
+
+Revit (`.rvt`) og DWG kan ikke læses direkte. Eksportér IFC fra Revit, og udskriv tegninger som PDF.
 
 </details>
 
@@ -325,6 +341,8 @@ Hver kørsel skriver 12–20 MB. Bed Claude bruge en lokal mappe til kørslerne,
 - Kun Windows. BSimCLI findes kun til Windows.
 - `.dis` (STEP-tekst) og `.epw` skal først gemmes eller importeres i BSim's GUI.
 - Vinduer og døre kan ikke få en ny opbygning fra databasen. Brug `set_value` på `WINDOOR/of_type`.
+- Revit (`.rvt`) og DWG læses ikke direkte. Brug IFC og PDF. Pluginnet kan heller ikke tegne
+  geometri ud fra IFC; det sammenligner og hjælper med værdierne.
 - En simulering kan kun dække ét kalenderår, fordi BSimCLI's resultatfil kun dækker det første år.
 - BSimCLI skriver tilfældigt `nan`-resultater i 1–4 % af kørslerne. `run_simulation` kører selv
   igen op til to gange.
@@ -343,6 +361,7 @@ Alt, hvad pluginnet ved om BSim, er dokumenteret med kilde i BSim's kildekode el
 | [`docs/result-variables.md`](docs/result-variables.md) | Resultatvariabler og stavemåde |
 | [`docs/parameter-variation.md`](docs/parameter-variation.md) | Parametervariation, målsøgning og Pareto |
 | [`docs/reference/`](docs/reference/) | BSimCLI-brugervejledning og branchevejledningernes tal med side og citat |
+| [`docs/ifc-drawings.md`](docs/ifc-drawings.md) | IFC og plantegninger: hvad der læses, hvorfra, og sammenligningen med BSim |
 | [`docs/evaluation.md`](docs/evaluation.md) | Evaluering: fejlkatalog, fundformat, scoring, harness og sessionslog |
 | [`docs/progress.md`](docs/progress.md) | Udviklingslog med fund og verifikationer |
 

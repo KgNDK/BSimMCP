@@ -1,6 +1,6 @@
 ---
 name: bsim-modelling
-description: Arbejd med BSim-bygningsmodeller (.xml, .disxml, .bsimxml) gennem bsim-plugin – læs og beskriv en model, find objekter og værdier, lav ændringer i en kopi, simulér med BSimCLI og sammenlign varianter. Brug når brugeren nævner BSim, en BSim-model, termisk simulering, zoner, konstruktioner, systemer eller vil ændre en parameter og se effekten.
+description: Arbejd med BSim-bygningsmodeller (.xml, .disxml, .bsimxml) gennem bsim-plugin – læs og beskriv en model, find objekter og værdier, lav ændringer i en kopi, simulér med BSimCLI og sammenlign varianter. Brug når brugeren nævner BSim, en BSim-model, termisk simulering, zoner, konstruktioner, systemer eller vil ændre en parameter og se effekten. Også når brugeren har en IFC-model, Revit-model eller plantegning (PDF) af bygningen, som BSim-modellen skal bygges ud fra eller sammenlignes med.
 ---
 
 # Modellering med BSim
@@ -42,6 +42,17 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Simulér | `run_simulation(path)`. Kører den længe, så brug `get_simulation_status(run_dir)` |
 | Nøgletal | `summarize_results(run_dir)` |
 | Graf eller CSV | `results_series`, `export_results` |
+| IFC-model af bygningen | `read_ifc(ifc)`, `ifc_spaces`, `ifc_element`, `compare_ifc(path, ifc, mapping)` |
+| Plantegning (PDF/billede) | `read_drawing(pdf, pages="1", region=[x0, y0, x1, y1])` |
+
+**Grundlag fra projektet (IFC og plantegninger):**
+- `read_ifc(ifc)` giver overblik: etager, rum med areal og volumen, vinduer pr. orientering og konstruktioner med U-værdi og lag. Detaljer findes med `ifc_spaces` og `ifc_element`.
+- `compare_ifc(model, ifc, mapping)` viser, hvor BSim-modellen afviger fra IFC: rumareal, volumen, areal og U-værdi pr. konstruktionstype. Par rummene med `mapping`, når navnene ikke er ens.
+- `read_drawing(pdf)` sender siderne som billeder og giver fra en vektor-PDF også tekst, målestok og rumnavne med areal. Brug `region` til at zoome ind på en del af tegningen.
+- Brug rummenes anvendelse (IFC `usage`/`long_name` eller tegningens rumnavne) til at *foreslå* rumtyper til `check_model`. Bed brugeren bekræfte dem.
+- Revit (`.rvt`) og DWG kan ikke læses. Bed om en IFC-eksport eller en PDF.
+- Tal fra IFC og fra tegningens tekst er projektets egne. Mål aflæst på et billede er kun et groft tjek.
+- Pluginnet kan ikke tegne geometri. Afviger rum eller vinduer meget, skal det rettes i BSim's GUI. Systemer, skemaer, opbygninger og værdier kan rettes her.
 
 **Sammenligning af varianter:**
 1. Ændr kopien.

@@ -253,3 +253,17 @@ Planen ligger i `docs/plan-v0.5.md`, og fremgangsmåden er beskrevet i `docs/eva
 ## Version 0.5.0 (2026-12-10)
 - Udgivet med faserne 1–5 ovenfor. Testsuiten er grøn med BSimCLI 8.26.12.1.
 - Den gamle fejl i pytest-cachen (`tests/data/Testroom_48h_res.txt`) var fra før fixturen blev omdøbt (pytest samlede `test*.txt` som doctest). Den forsvandt ved næste fulde kørsel.
+
+## Version 0.5.1 (2026-12-10) – IFC og plantegninger
+Plan i `docs/plan-v0.5.1.md`, detaljer i `docs/ifc-drawings.md`. Lavet på grenen `v0.5.1`.
+
+- **Nye værktøjer:** `read_ifc`, `ifc_spaces`, `ifc_element`, `compare_ifc` og `read_drawing`, i alt 43 værktøjer.
+- **Nye afhængigheder:** ifcopenshell 0.9 (LGPL-3.0), pdfplumber (MIT) og pypdfium2 (Apache-2.0/BSD). Alle har hjul til Python 3.14.
+- **Testgrundlag:** IFC-testbygningen og plan-PDF'en laves i testene med IfcOpenShell og matplotlib (`tests/ifc_fixture.py`, `tests/drawing_fixture.py`), så der ikke er downloadede filer i repoet.
+- **Fund undervejs:**
+  - `ifcopenshell.api.unit.assign_unit` giver millimeter som standard. Adapteren omregner altid med projektets enheder.
+  - Rum er *aggregeret* til etagen (ikke *contained*), så etagen findes via `get_aggregate`.
+  - pdfplumbers `extract_text_lines` slår tekst på samme højde sammen på tværs af rum ("1.01 Mødelokale 1.02"). Linjerne bygges derfor selv ud fra ordene og deles ved store mellemrum.
+  - Sessionsloggen gemmer kun antallet af billeder i et svar, ikke billedernes data.
+- **Skill og instruktioner:** `bsim-modelling` og serverens instruktioner nævner arbejdsgangen. Rumtyper kan foreslås ud fra IFC's anvendelse eller tegningens rumnavne og bekræftes af brugeren.
+- **Tests:** 249 grønne med BSimCLI 8.26.12.1.
