@@ -1,0 +1,28 @@
+{
+  "V01": {
+    "file": "V01.disxml",
+    "sha256": "8e6a2c307e81b8d7f86e3610b84fb61dc888da6c0e5808b9fb72c9f4a81bf3f7",
+    "faults": [
+      "F01",
+      "F04",
+      "F05"
+    ]
+  },
+  "V02": {
+    "file": "V02.disxml",
+    "sha256": "4cb75b3756b22b501c2a0614c3b302a0235b3342e505647108bd7c8d1c179283",
+    "faults": [
+      "F02",
+      "F03",
+      "F08"
+    ]
+  },
+  "V03": {
+    "file": "V03.disxml",
+    "sha256": "52c3bf66f45d6477419e722f04df0afc1496c88ed42e767b391825e22a8dbbbc",
+    "faults": [
+      "F06",
+      "F07"
+    ]
+  }
+}

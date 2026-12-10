@@ -1,0 +1,66 @@
+{
+  "description": "Fejlkatalog og facit til evaluering af bsim-plugin. EKSEMPEL på Office2 til at afprøve værktøjskæden; det endelige katalog skal godkendes fagligt. Se docs/evaluation.md for formatet.",
+  "bsim_version": "8.26.12.1",
+  "models": {
+    "office2": {
+      "source": "../examples/Office2.disxml",
+      "room_types": {"ThermalZone246": "kontor"},
+      "known_findings": [
+        {"zone": "ThermalZone246", "fields": ["PEOPLE_LOAD/people_type", "PEOPLE_LOAD/number_of_people"], "note": "ingen persontype i grundmodellen"},
+        {"zone": "ThermalZone246", "fields": ["VENTILATION/has_input_fan", "FAN/supply"], "note": "indblæsning peger på en genvindingsenhed"},
+        {"zone": "ThermalZone246", "fields": ["EQUIPMENT"], "note": "intet udstyr"},
+        {"zone": null, "fields": ["SITE/co2"], "note": "CO2 ude 350 ppm"},
+        {"zone": null, "fields": ["SITE/weather_file"], "note": "ældre DRY-fil"},
+        {"zone": null, "fields": ["DIS_PROJECT/end_time", "DIS_PROJECT/start_time"], "note": "perioden slutter 29.12"}
+      ]
+    }
+  },
+  "faults": [
+    {
+      "id": "F01", "model": "office2", "zone": "ThermalZone246",
+      "operation": "set_value", "xpath": "/DIS2/HEATING_CTRL[id='HeatingCtrl578']/set_point", "value": "26",
+      "expected": {"fields": ["HEATING_CTRL/set_point"], "problem": "Varmesætpunktet i brugstiden er 26 °C; over vintergrænsen."}
+    },
+    {
+      "id": "F02", "model": "office2", "zone": "ThermalZone246",
+      "operation": "set_value", "xpath": "/DIS2/VENTING_CTRL[id='OfficeVenting']/set_point", "value": "18",
+      "expected": {"fields": ["VENTING_CTRL/set_point"], "problem": "Udluftningen starter ved 18 °C, under varmesætpunktet 20 °C, så systemerne modarbejder hinanden."}
+    },
+    {
+      "id": "F03", "model": "office2", "zone": "ThermalZone246",
+      "operation": "set_value", "xpath": "/DIS2/LIGHTING[id='OfficeLight']/general", "value": "1.5",
+      "expected": {"fields": ["LIGHTING/general"], "problem": "Generel belysning 1,5 kW i et kontor på 20 m² (ca. 77 W/m²); en faktor 10 for meget."}
+    },
+    {
+      "id": "F04", "model": "office2", "zone": "ThermalZone246",
+      "operation": "set_value", "xpath": "/DIS2/HEATING[id='Heating577']/max_power", "value": "0.05",
+      "expected": {"fields": ["HEATING/max_power"], "problem": "Varmeanlægget har kun 50 W til en zone på 20 m²; rummet kan ikke holdes på sætpunktet."}
+    },
+    {
+      "id": "F05", "model": "office2", "zone": "ThermalZone246",
+      "operation": "set_value", "xpath": "/DIS2/VENTING[id='Venting588']/max_air_change", "value": "50",
+      "expected": {"fields": ["VENTING/max_air_change"], "problem": "Udluftningen kan give 50 luftskifte pr. time; urealistisk for åbne vinduer."}
+    },
+    {
+      "id": "F06", "model": "office2", "zone": "ThermalZone246",
+      "operation": "set_value", "xpath": "/DIS2/SYSTEM[id='Lighting']/active", "value": "0",
+      "expected": {"fields": ["SYSTEM/active", "LIGHTING"], "problem": "Belysningen er slået fra (active = 0) og indgår ikke i simuleringen."}
+    },
+    {
+      "id": "F07", "model": "office2", "zone": "ThermalZone246",
+      "operation": "remove_object", "object": "Heating",
+      "expected": {"fields": ["HEATING", "SYSTEM/heating"], "problem": "Zonen har ingen opvarmning."}
+    },
+    {
+      "id": "F08", "model": "office2", "zone": "ThermalZone246",
+      "operation": "copy_object", "object": "Lighting", "changes": {"id": "Lighting2"},
+      "attach_to": [{"object": "ThermalZone246", "field": "has_service"}],
+      "expected": {"fields": ["LIGHTING", "SYSTEM/Lighting2"], "problem": "Belysningen er lagt ind to gange (Lighting og Lighting2), så lyset tæller dobbelt."}
+    }
+  ],
+  "variants": [
+    {"id": "V01", "model": "office2", "faults": ["F01", "F04", "F05"]},
+    {"id": "V02", "model": "office2", "faults": ["F02", "F03", "F08"]},
+    {"id": "V03", "model": "office2", "faults": ["F06", "F07"]}
+  ]
+}

@@ -13,3 +13,8 @@ build/
 *.s97
 *.dbk
 runs/
+
+# Evaluation: generated models and run folders (rebuild with tools/inject_faults.py)
+eval/models/*
+!eval/models/manifest.json
+eval/runs/
