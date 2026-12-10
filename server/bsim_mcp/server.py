@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import base64
 import functools
 import inspect
 from typing import Annotated, Any
@@ -22,10 +23,12 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import BaseModel, Field
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from bsim_mcp import schemas as SC
 from bsim_mcp.adapter import checks, cli, guidelines, variables
+from bsim_mcp.adapter import drawings as DR
+from bsim_mcp.adapter import ifc as IFC
 from bsim_mcp.adapter import variation as pv
 from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
@@ -45,6 +48,8 @@ BSimCLI on Windows. Always work from the model's full path.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
 - u_value cannot be set; change the build-up (search_constructions + set_construction).
+- Project basis: read_ifc / compare_ifc for an IFC model (Revit: export IFC), read_drawing for PDF
+  floor plans (page images + text, scale and room areas). The plugin cannot draw geometry.
 - Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
   (months OR weeks) match; the first matching schedule wins.
 - Long runs continue in the background: poll get_simulation_status / get_variation_status /
@@ -121,6 +126,9 @@ def log_call(tool_name: str, kwargs: dict, started: datetime, seconds: float, ou
             cancelled = isinstance(exc, anyio.get_cancelled_exc_class())
             line.update(ok=False, error=("cancelled" if cancelled else f"{type(exc).__name__}: {exc}")[:500])
         else:
+            if isinstance(out, CallToolResult):  # a reply with images: log its data, not the pictures
+                line["images"] = sum(1 for c in out.content if isinstance(c, ImageContent))
+                out = out.structured_content
             failed = isinstance(out, dict) and out.get("ok") is False
             line["ok"] = not failed
             if failed:
@@ -1282,6 +1290,106 @@ def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: 
 
 
 # ---- stop ---------------------------------------------------------------------------------------
+
+# ---- IFC and floor plans --------------------------------------------------------------------------
+
+@tool("read", "Læs IFC-model")
+def read_ifc(path: str) -> dict:
+    """Overview of an IFC building model (.ifc/.ifczip, IFC2X3/IFC4) as a basis for building or
+    checking a BSim model: storeys, spaces (name, long name/use, floor area, volume), external
+    windows and doors by orientation (N, NØ, Ø, ... from the geometry and true north), and the
+    constructions of walls, roofs and slabs by type (external or not, U-value, material layers with
+    thickness, area). Values come from the IFC's quantity and property sets when present, else from
+    the geometry. Revit (.rvt) cannot be read: export IFC from Revit. Details: ifc_spaces,
+    ifc_element; comparison with a BSim model: compare_ifc."""
+    try:
+        f = IFC.open_ifc(path)
+        return {"ok": True, **IFC.overview(f, Path(path).expanduser())}
+    except IFC.IfcError as e:
+        return _error(e)
+
+
+@tool("read", "IFC-rum")
+def ifc_spaces(path: str) -> dict:
+    """Every IfcSpace of an IFC file with GlobalId, name, long name, storey, use (OccupancyType),
+    floor area, height and volume, and where each value came from (quantity set or geometry).
+    Use the use/long name to suggest room types for check_model (ask the user to confirm)."""
+    try:
+        return {"ok": True, "spaces": IFC.spaces(IFC.open_ifc(path))}
+    except IFC.IfcError as e:
+        return _error(e)
+
+
+@tool("read", "IFC-element")
+def ifc_element(path: str, id: str) -> dict:
+    """One IFC element by GlobalId, step id ('#123') or name (a space's long name also works):
+    class, type, storey, material layers and all property and quantity sets (e.g. U-value,
+    g-value, IsExternal, areas)."""
+    try:
+        found = IFC.element(IFC.open_ifc(path), id)
+    except IFC.IfcError as e:
+        return _error(e)
+    if not found:
+        return _error(ValueError(f"No element with GlobalId, #id or name '{id}'"))
+    return {"ok": True, "count": len(found), "elements": found}
+
+
+@tool("read", "Sammenlign BSim-model med IFC")
+def compare_ifc(path: str, ifc_path: str, mapping: dict[str, str] | None = None, tolerance_pct: float = 5) -> dict:
+    """Compare a BSim model with the IFC model of the building, to find where the BSim model does
+    not match the design: per room floor area and volume (BSim room vs IfcSpace), and per
+    construction category (external wall, roof, floor to ground, external windows/doors) total
+    area and U-values. Rooms are paired by equal name (BSim room or zone id = IfcSpace name or long
+    name) unless mapping gives {"<BSim room or zone id>": "<IfcSpace name, long name or GlobalId>"}.
+    Differences above tolerance_pct are listed in 'afviger'. Areas are not defined the same way
+    everywhere: BSim floor areas are inside the room's inner shell and wall areas may include
+    windows, so a few percent is normal; a large difference is a sign of an error."""
+    try:
+        m = _load(path)
+        f = IFC.open_ifc(ifc_path)
+        out = IFC.compare(m, f, mapping, tolerance_pct)
+    except (ModelError, IFC.IfcError) as e:
+        return _error(e)
+    out["ok"] = True
+    if not out["rooms"]:
+        out["next"] = ("No room was paired: give mapping, e.g. {\"Room1\": \"1.01\"} (list_zones for BSim rooms, "
+                       "ifc_spaces for IFC names)")
+    return out
+
+
+def read_drawing(path: str, pages: str | None = None, region: list[float] | None = None,
+                 max_px: int = DR.DEFAULT_MAX_PX, output_dir: str | None = None) -> dict:
+    """Read a floor plan or other drawing (PDF, or an image: PNG, JPG, TIF) so you can see it.
+    Each page comes back as an image, and from a vector PDF also its text with positions (mm from
+    the top left), the scale (e.g. 1:100) and the room labels with their areas ('Kontor 1.12',
+    19.6 m²), which are exact. pages: '1', '2-3' or '1,4' (at most 4 per call; default the first
+    pages). region: [x0, y0, x1, y1] as fractions of the page from the top left, to zoom in on a
+    part for a sharper image, e.g. [0.5, 0, 1, 0.5] for the top right quarter. max_px: longest
+    image edge (default 1568). The images are also saved as PNG in output_dir (default a folder
+    '<name>_sider' next to the drawing). Use the room areas and names to check or build the BSim
+    model (compare with list_zones); measure from the image only as a rough check."""
+    try:
+        return {"ok": True, **DR.read(path, pages, region, max_px, output_dir)}
+    except (DR.DrawingError, OSError, ValueError) as e:
+        return _error(e)
+
+
+def _read_drawing_mcp(path: str, pages: str | None = None, region: list[float] | None = None,
+                      max_px: int = DR.DEFAULT_MAX_PX, output_dir: str | None = None):
+    """The same, with the page images attached to the reply so Claude can look at them."""
+    out = read_drawing(path, pages, region, max_px, output_dir)
+    if not out.get("ok"):
+        return out
+    content = [TextContent(type="text", text=json.dumps(out, ensure_ascii=False, indent=1))]
+    for pg in out["pages"]:
+        data = Path(pg["image"]).read_bytes()
+        content.append(ImageContent(type="image", data=base64.b64encode(data).decode("ascii"), mime_type="image/png"))
+    return CallToolResult(content=content, structured_content=out)
+
+
+_read_drawing_mcp.__doc__ = read_drawing.__doc__
+tool("write", "Læs plantegning", name="read_drawing")(_read_drawing_mcp)
+
 
 @tool("stop", "Stop kørsel")
 def stop(folder: str) -> dict:
