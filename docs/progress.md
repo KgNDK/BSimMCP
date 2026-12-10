@@ -224,3 +224,32 @@ Mikkel testede pluginnet i Claude Code på `Testroom.bsimxml` gemt af 8.26.12.1.
 - `server/bsim_mcp/schemas.py` har præcise skemaer som TypedDict med `extra="allow"` for `bsim_info`, `list_zones`, `get_simulation_status`, `summarize_results`, `get_variation_status`, `find_value_status`/`find_value` og `list_runs`. Kun felter, der altid kommer ved succes, er påkrævede. TypedDict er valgt frem for BaseModel, fordi en model tilføjer manglende valgfrie felter som `null`.
 - Verificeret mod rigtige svar fra en Office2-kørsel, variation og målsøgning: alle valideres, og intet felt forsvinder eller tilføjes. Protokoltesten tjekker, at `structuredContent` er lig tekstsvaret i begge protokolversioner.
 - `tool()` sætter returtypen på wrapperen (`__signature__` med `eval_str=True`) og `structured_output=True`. Python-funktionerne er uændrede.
+
+## v0.5 – grundlag for evaluering
+Planen ligger i `docs/plan-v0.5.md`, og fremgangsmåden er beskrevet i `docs/evaluation.md`.
+
+**Fase 1, sessionslog:** `tool()`-wrapperen skriver én JSONL-linje pr. MCP-kald, når `BSIM_MCP_LOG` er sat. Linjen har tidspunkt, session, version, værktøj, argumenter, varighed, ok/fejl, status og svarets længde. Python-funktionerne logger ikke, og en log, der ikke kan skrives, får aldrig et kald til at fejle.
+
+**Fase 2, NAN_RESULTS:** `cli.start(nan_retries=n)` kører BSimCLI igen i samme kørselsmappe. `run_simulation` bruger to genforsøg. Variationer og målsøgning har deres egne genforsøg og er uændrede.
+
+**Fase 3, fejlkatalog:**
+- `eval/faults.json` er et eksempel på Office2 med 8 fejl i 3 varianter og Office2's egne fejl som kendte fund.
+- `tools/inject_faults.py` laver varianterne med `set_value`, `copy_object` og `remove_object`. Den skriver facit og SHA-256 og verificerer, at to builds giver samme bytes.
+- `--map` viser, at 6 af 8 fejl fanges af reglerne. `HEATING/max_power` og `VENTING/max_air_change` kræver skøn.
+- Tjekkene i `checks.py` er 19, ikke 17: `udluftningssætpunkt` og `kølingssætpunkt` er to, og `areal` er med.
+
+**Fase 4, fundformat:**
+- `bsim_mcp/findings.py` indeholder opgaveteksten og `<fund>`-formatet. Det bruges af den nye prompt `fejlfind` og af harnessen.
+- `tools/evallib.py` scorer med maksimal matchning på zone og felt. Fund i grundmodellen tælles som kendte, gentagne fund som dubletter.
+
+**Fase 5, harness:**
+- `tools/eval_harness.py` har tre betingelser: `mcp`, `xml` og `regler`.
+- Isolationen er afprøvet på `system/init`:
+  - `--setting-sources project` fjerner brugerens plugins.
+  - `--strict-mcp-config` alene fjerner også pluginets egen server, så den gives med `--mcp-config` (med log), mens skills kommer fra `--plugin-dir`.
+  - Uden `--strict-mcp-config` kommer claude.ai-connectorerne med.
+- Afprøvet med én rigtig session (Haiku, V01, 9 ture, 0,014 USD): 8 MCP-kald blev logget, og fund og forbrug blev læst rigtigt.
+
+## Version 0.5.0 (2026-12-10)
+- Udgivet med faserne 1–5 ovenfor. Testsuiten er grøn med BSimCLI 8.26.12.1.
+- Den gamle fejl i pytest-cachen (`tests/data/Testroom_48h_res.txt`) var fra før fixturen blev omdøbt (pytest samlede `test*.txt` som doctest). Den forsvandt ved næste fulde kørsel.

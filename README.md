@@ -247,6 +247,7 @@ Stier, zonenavne, rumtyper og klasser autoudfyldes.
 |---|---|
 | `simuler` | Beskriver modellen, simulerer den og viser nøgletal pr. zone |
 | `tjek` | Tjekker modellen mod branchevejledningen (rumtyper autoudfyldes ud fra modellens zoner) |
+| `fejlfind` | Finder fejl og mangler og afslutter med en fast liste (zone, felt, problem), som kan scores automatisk |
 | `rapport` | Laver en Word-rapport af en kørsel, evt. med en variation |
 | `sammenlign` | Sammenligner to modeller eller to kørsler |
 | `variation` | Opretter og kører en parametervariation og viser følsomheden |
@@ -325,6 +326,8 @@ Hver kørsel skriver 12–20 MB. Bed Claude bruge en lokal mappe til kørslerne,
 - `.dis` (STEP-tekst) og `.epw` skal først gemmes eller importeres i BSim's GUI.
 - Vinduer og døre kan ikke få en ny opbygning fra databasen. Brug `set_value` på `WINDOOR/of_type`.
 - En simulering kan kun dække ét kalenderår, fordi BSimCLI's resultatfil kun dækker det første år.
+- BSimCLI skriver tilfældigt `nan`-resultater i 1–4 % af kørslerne. `run_simulation` kører selv
+  igen op til to gange.
 
 ## Dokumentation
 
@@ -340,6 +343,7 @@ Alt, hvad pluginnet ved om BSim, er dokumenteret med kilde i BSim's kildekode el
 | [`docs/result-variables.md`](docs/result-variables.md) | Resultatvariabler og stavemåde |
 | [`docs/parameter-variation.md`](docs/parameter-variation.md) | Parametervariation, målsøgning og Pareto |
 | [`docs/reference/`](docs/reference/) | BSimCLI-brugervejledning og branchevejledningernes tal med side og citat |
+| [`docs/evaluation.md`](docs/evaluation.md) | Evaluering: fejlkatalog, fundformat, scoring, harness og sessionslog |
 | [`docs/progress.md`](docs/progress.md) | Udviklingslog med fund og verifikationer |
 
 ## Udvikling
@@ -355,10 +359,15 @@ uv run pytest                 # med BSimCLI: også rigtige simuleringer
 
 En lokal kopi kan installeres med `/plugin marketplace add C:\sti\til\BSimMCP`.
 
+Sæt `BSIM_MCP_LOG` til en mappe eller en `.jsonl`-fil, så logger serveren hvert værktøjskald med
+tid, argumenter, varighed og udfald.
+
 **Opbygning:**
 - `server/bsim_mcp/server.py` er et tyndt MCP-lag.
 - Logikken ligger i `server/bsim_mcp/adapter/`.
 - Skills ligger i `skills/`.
+- Evalueringen (fejlkatalog, indsættelse af fejl, scoring og harness) ligger i `eval/` og
+  `tools/`. Se [`docs/evaluation.md`](docs/evaluation.md).
 
 **Princip:** gæt aldrig på BSim's format. Læs kildekoden, verificér med BSimCLI og dokumentér det
 i `docs/`.
