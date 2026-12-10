@@ -1,6 +1,6 @@
 <div align="center">
 
-# bsim-plugin
+# BSimMCP
 
 **Tal med dine BSim-modeller.**<br>
 Et Claude-plugin, der læser, ændrer, simulerer og vurderer BSim-bygningsmodeller gennem BSimCLI.
