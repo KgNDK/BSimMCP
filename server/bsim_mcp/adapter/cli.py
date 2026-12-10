@@ -200,6 +200,9 @@ class Run:
     thread: threading.Thread | None = None
     group: str | None = None  # the variation or search folder the run belongs to
     cancelled: bool = False
+    args: list[str] = field(default_factory=list)
+    nan_retries: int = 0  # run BSimCLI again this many times when it writes 'nan' results
+    attempts: int = 1
 
     @property
     def elapsed(self) -> float:
@@ -260,12 +263,16 @@ def _free_params_name(model: Model, base: str = "MCP_results") -> str:
 def start(source_model: str | Path, runs_root: str | Path, *, params: str | None = None,
           options: int | None = None, variables: list[str] | None = None,
           timeout: float = DEFAULT_TIMEOUT_S, cli: Path | None = None,
-          database_from: Path | None = None, own_database: bool = False, group: str | Path | None = None) -> Run:
+          database_from: Path | None = None, own_database: bool = False, group: str | Path | None = None,
+          nan_retries: int = 0) -> Run:
     """Copy the model into a fresh run folder and start BSimCLI on the copy, without waiting.
 
     database_from: resolve the database as if the model were at this path (a variation's models
     are copies of a baseline elsewhere, and the database sits next to the baseline).
     own_database: copy the database into the run folder, so parallel runs do not share one file.
+    nan_retries: when BSimCLI exits with 'nan' results (NAN_RESULTS, at random in about 1-4 % of
+    runs), run it again in the same folder up to this many times. Variations and searches retry
+    on their own and leave it at 0.
 
     The input model is never touched: BSimCLI writes .g97/.s97 next to the model
     it runs, so it only ever sees the copy. When the process ends (or is stopped
@@ -311,7 +318,8 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
 
     proc = subprocess.Popen(args, cwd=run_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             text=True, encoding="cp1252", errors="replace")
-    run = Run(run_dir, source_model, copy, results, log, proc, time.monotonic(), timeout, notes=notes, group=group)
+    run = Run(run_dir, source_model, copy, results, log, proc, time.monotonic(), timeout, notes=notes, group=group,
+              args=args, nan_retries=nan_retries)
     _write_status(run_dir, {"status": "RUNNING", "source_model": str(source_model), "run_dir": str(run_dir),
                             "started_at": datetime.now().isoformat(timespec="seconds")})
     with _RUNS_LOCK:
@@ -323,13 +331,27 @@ def start(source_model: str | Path, runs_root: str | Path, *, params: str | None
 
 def _watch(run: Run) -> None:
     try:
-        _, stderr = run.proc.communicate(timeout=run.timeout)
-        if run.cancelled:
-            result = RunResult(False, run.proc.returncode, "CANCELLED", "stopped on request", run.elapsed,
-                               run.run_dir, run.model, None, run.log, _outputs(run.run_dir, run.model))
-        else:
-            result = interpret(run.proc.returncode, stderr, run.elapsed, run.run_dir, run.model, run.results,
-                               run.log)
+        while True:
+            _, stderr = run.proc.communicate(timeout=max(0.0, run.timeout - run.elapsed))
+            if run.cancelled:
+                result = RunResult(False, run.proc.returncode, "CANCELLED", "stopped on request", run.elapsed,
+                                   run.run_dir, run.model, None, run.log, _outputs(run.run_dir, run.model))
+            else:
+                result = interpret(run.proc.returncode, stderr, run.elapsed, run.run_dir, run.model, run.results,
+                                   run.log)
+            if result.status != "NAN_RESULTS" or run.attempts > run.nan_retries or run.cancelled:
+                break
+            # BSimCLI gave 'nan' at random: the same model run again gives normal numbers.
+            run.attempts += 1
+            run.notes.append(f"BSimCLI wrote 'nan' results; the model was run again (attempt {run.attempts}).")
+            for f in (run.results, run.log):
+                f.unlink(missing_ok=True)
+            run.proc = subprocess.Popen(run.args, cwd=run.run_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                        text=True, encoding="cp1252", errors="replace")
+            if run.cancelled:  # stopped while the new process started
+                run.proc.kill()
+        if result.status == "NAN_RESULTS" and run.attempts > 1:
+            result.message += f" (tried {run.attempts} times)"
     except subprocess.TimeoutExpired:
         run.proc.kill()
         run.proc.communicate()

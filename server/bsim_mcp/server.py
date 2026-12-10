@@ -333,6 +333,7 @@ def list_result_variables(path: str | None = None, group: str | None = None) -> 
         return _error(e)
 
 
+NAN_RETRIES = 2  # BSimCLI writes "nan" results at random (1-4 % of runs): run again up to twice
 RUN_WAIT_S = 50  # answer within the tool call if the run finishes this fast, else hand back RUNNING
 DEFAULT_RUNS_SUBDIR = "runs"
 
@@ -364,7 +365,7 @@ def _start_run(path, params, options, variables, runs_dir, timeout_minutes) -> c
     source = Path(path).expanduser()
     root = Path(runs_dir).expanduser() if runs_dir else source.resolve().parent / DEFAULT_RUNS_SUBDIR
     return cli.start(source, root, params=params, options=options, variables=variables,
-                     timeout=timeout_minutes * 60)
+                     timeout=timeout_minutes * 60, nan_retries=NAN_RETRIES)
 
 
 def _run_reply(run: cli.Run) -> dict:

@@ -188,3 +188,35 @@ def test_real_run_with_explicit_variables(real_cli, model):
 def test_real_run_unknown_params(real_cli, model):
     d = server.run_simulation(str(model), params="NoSuch")
     assert not d["ok"] and d["exit_code"] == 31 and "NoSuch" in d["message"]
+
+
+# The fake writes 'nan' results on its first `n` runs (a counter file in the run folder), then a normal row.
+NAN_THEN_OK = ("c=pathlib.Path(results).with_name('count'); k=int(c.read_text()) if c.exists() else 0; "
+               "c.write_text(str(k+1)); row='2011\\t1\\t1\\t1\\t-nan' if k < {n} else '2011\\t1\\t1\\t1\\t20.5'; "
+               "pathlib.Path(results).write_text('Year\\tMonth\\tDay\\tHour\\tTop\\n'+row+'\\n')")
+
+
+def test_nan_results_are_run_again(monkeypatch, tmp_path, model):
+    fake_cli(monkeypatch, NAN_THEN_OK.format(n=1))
+    run = cli.start(model, tmp_path / "runs", cli=Path("fake.exe"), nan_retries=2)
+    res = cli.wait(run)
+    assert res.ok and res.status == "OK" and run.attempts == 2
+    assert any("run again (attempt 2)" in n for n in res.notes)
+    assert (run.run_dir / "count").read_text() == "2"
+    assert json.loads((run.run_dir / "run.json").read_text())["status"] == "OK"
+
+
+def test_nan_results_give_up_after_retries(monkeypatch, tmp_path, model):
+    fake_cli(monkeypatch, NAN_THEN_OK.format(n=9))
+    res = cli.simulate(model, tmp_path / "runs", cli=Path("fake.exe"))  # default: no retries
+    assert res.status == "NAN_RESULTS"
+    run = cli.start(model, tmp_path / "runs", cli=Path("fake.exe"), nan_retries=2)
+    res = cli.wait(run)
+    assert res.status == "NAN_RESULTS" and run.attempts == 3 and "tried 3 times" in res.message
+
+
+def test_run_simulation_retries_nan(monkeypatch, model):
+    monkeypatch.setenv("BSIM_CLI_PATH", sys.executable)
+    fake_cli(monkeypatch, NAN_THEN_OK.format(n=2))
+    d = server.run_simulation(str(model))
+    assert d["ok"] and d["status"] == "OK" and len(d["notes"]) == 2
