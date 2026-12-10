@@ -136,3 +136,64 @@ def test_eval_score_cli(tmp_path, capsys):
     assert eval_score.main([str(run), str(facit)]) == 0
     s = json.loads((run / "score.json").read_text(encoding="utf-8"))
     assert s["tp"] == 1 and s["fejl"]["F2"] and json.loads((run / "fund.json").read_text(encoding="utf-8"))
+
+
+# ---- harness (no agent sessions: the 'regler' condition, command lines and transcript parsing) ----
+
+import eval_harness as H  # noqa: E402
+
+
+def _args(**kw):
+    import argparse
+    d = dict(claude="claude", model="opus", effort=None, max_turns=None, dry_run=True, timeout_minutes=1,
+             nan_retries=1)
+    d.update(kw)
+    return argparse.Namespace(**d)
+
+
+def test_commands_isolate_the_conditions(tmp_path):
+    mcp = H.claude_command("mcp", tmp_path, _args())
+    xml = H.claude_command("xml", tmp_path, _args())
+    for cmd in (mcp, xml):
+        assert "--strict-mcp-config" in cmd and cmd[cmd.index("--tools") + 1] == "Read,Grep,Glob"
+        assert cmd[cmd.index("--setting-sources") + 1] == "project" and cmd[cmd.index("--model") + 1] == "opus"
+    assert "--plugin-dir" in mcp and "--mcp-config" in mcp and "--plugin-dir" not in xml and "--mcp-config" not in xml
+    cfg = json.loads((tmp_path / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]["bsim"]
+    assert cfg["env"][server.LOG_ENV] == str(tmp_path / "tools.jsonl")
+
+
+def test_parse_transcript(tmp_path):
+    lines = [{"type": "system", "subtype": "init", "model": "m", "tools": ["Read"], "mcp_servers": [], "plugins": [{"name": "p"}]},
+             {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__bsim__check_model"},
+                                                           {"type": "text", "text": "x"}]}},
+             {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__bsim__check_model"}]}},
+             {"type": "result", "result": "svar", "total_cost_usd": 0.5, "num_turns": 3, "usage": {"output_tokens": 7},
+              "is_error": False}]
+    f = tmp_path / "t.jsonl"
+    f.write_text("\n".join(json.dumps(l) for l in lines) + "\nnot json\n", encoding="utf-8")
+    t = H.parse_transcript(f)
+    assert t["result"] == "svar" and t["cost_usd"] == 0.5 and t["tool_calls"] == {"mcp__bsim__check_model": 2}
+    assert t["init"]["plugins"] == ["p"] and t["usage"]["output_tokens"] == 7
+
+
+def test_nan_in_log():
+    assert H.nan_in_log([{"tool": "get_simulation_status", "status": "NAN_RESULTS"}])
+    assert not H.nan_in_log([{"tool": "run_simulation", "status": "OK"}])
+
+
+def test_rules_condition_end_to_end(tmp_path):
+    cat = E.load_catalogue()
+    models = tmp_path / "models"
+    I.build_all(cat, cat["variants"][:1], models)
+    assert H.main(["--models", str(models), "--conditions", "regler", "xml", "--reps", "2", "--out", str(tmp_path / "runs"),
+                   "--dry-run"]) == 0
+    root = next((tmp_path / "runs").iterdir())
+    vid = cat["variants"][0]["id"]
+    rep = root / vid / "regler" / "rep2"
+    s = json.loads((rep / "score.json").read_text(encoding="utf-8"))
+    assert s["valid"] and s["tp"] >= 1
+    assert (root / vid / "xml" / "rep1" / "command.json").is_file()
+    assert "<fund>" in (rep / "prompt.txt").read_text(encoding="utf-8")
+    out = H.summarize(root)
+    rows = out.read_text(encoding="utf-8-sig").splitlines()
+    assert len(rows) == 3 and rows[0].startswith("variant;condition;rep")
