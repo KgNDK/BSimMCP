@@ -167,6 +167,7 @@ flowchart LR
 | `describe_schedules` | Hvornår systemerne kører, i ord: skemaer, driftstimer pr. år, en uge time for time og delte skemaer |
 | `list_constructions` | Opbygningerne med lag fra BSim-databasen, antal brugere og U-værdier |
 | `search_constructions` | Søg i databasens opbygninger efter sfb eller navn |
+| `search_windows` | Vinduestyper i databasen med rudens U, g-værdi, lystransmittans, karm og panel, og det U hver type giver de valgte vinduer |
 | `list_weather_files` | Vejrfilerne i installationens Climate-mappe (station, placering, format, dage) |
 | `validate_model` | Tjekker, at referencer og feltlister er konsistente |
 | `diff_models` | Forskellen mellem to modeller (ændrede felter, tilføjede og fjernede objekter) |
@@ -197,6 +198,8 @@ Revit (`.rvt`) og DWG kan ikke læses direkte. Eksportér IFC fra Revit, og udsk
 | `set_schedule` | Timer, dage, måneder, uger eller dagsprofil for ét system, eller lukning af uger (ferie). Delte skemaer kopieres først |
 | `set_week_schedule` | En hel ugeplan for ét system i ét kald: perioder i rækkefølge med egen tid og dagprofil eller styring (fx hverdage, lørdag, natsænkning, sommernatkøling) og evt. ferielukning. Viser timer pr. år pr. periode og advarer om perioder, der aldrig kører |
 | `set_construction` | Ny opbygning til vægge, tage eller gulve. Tykkelse, R og U regnes som i BSim |
+| `build_model` | Tegner en ny model af kasseformede rum ud fra mål: zoner, vægge mod hinanden, adiabatiske sider (naborum, der følger zonen), vinduer og udhæng. Projekt, vejr, database og typer kommer fra en skabelon. Kontrolleret mod BSim's eget Office2 time for time |
+| `set_window` | Ny vinduestype (rude + karm) fra databasen til vinduer og døre. Hvert vindues U regnes ud fra dets størrelse som i BSim |
 | `set_weather` | Ny vejrfil. Placeringen (LOCATION) opdateres som i BSim's GUI |
 | `set_period` | Simuleringsperioden (inden for ét år) |
 | `add_system` | Tilføjer ethvert BSim-system med valgfri styring: personer, udstyr, lys, infiltration, fugt, varme, køling, udluftning (også naturlig), ventilation (8 styringer), blanding, gulvvarme, varmepumpe og på vinduer solafskærmning og skodder. Laver komponent, kontrol, tid og dele (persontype, ventilatorer m.m.) og fylder BSim 8.26's tomme pladsholdere ud |
@@ -343,9 +346,10 @@ Hver kørsel skriver 12–20 MB. Bed Claude bruge en lokal mappe til kørslerne,
 
 - Kun Windows. BSimCLI findes kun til Windows.
 - `.dis` (STEP-tekst) og `.epw` skal først gemmes eller importeres i BSim's GUI.
-- Vinduer og døre kan ikke få en ny opbygning fra databasen. Brug `set_value` på `WINDOOR/of_type`.
-- Revit (`.rvt`) og DWG læses ikke direkte. Brug IFC og PDF. Pluginnet kan heller ikke tegne
-  geometri ud fra IFC; det sammenligner og hjælper med værdierne.
+- Revit (`.rvt`) og DWG læses ikke direkte. Brug IFC og PDF. Geometri tegnes ikke ud fra IFC
+  eller tegninger; det sammenligner og hjælper med værdierne. `build_model` kan tegne en ny model
+  af kasseformede rum ud fra mål, men ikke skrå eller L-formede rum, og rum, der rører hinanden,
+  skal dele hele sider.
 - En simulering kan kun dække ét kalenderår, fordi BSimCLI's resultatfil kun dækker det første år.
 - BSimCLI skriver tilfældigt `nan`-resultater i 1–4 % af kørslerne. `run_simulation` kører selv
   igen op til to gange.

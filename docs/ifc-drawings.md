@@ -1,8 +1,9 @@
 # IFC-modeller og plantegninger
 
 Fra v0.5.1. Formålet er at give Claude projektets eget grundlag, så BSim-modellen bygges og
-kontrolleres ud fra de rigtige rum, arealer, vinduer og konstruktioner. Pluginnet læser kun; det
-tegner ikke geometri. Afviger rum eller vinduer, rettes geometrien i BSim's GUI. Værdier (systemer,
+kontrolleres ud fra de rigtige rum, arealer, vinduer og konstruktioner. Pluginnet læser kun IFC og
+tegninger; det tegner ikke geometri ud fra dem. Afviger rum eller vinduer, rettes geometrien i
+BSim's GUI, eller en ny model af kasseformede rum tegnes med `build_model` (`docs/geometry.md`). Værdier (systemer,
 skemaer, opbygninger) kan rettes med pluginets værktøjer.
 
 | Format | Læses | Med |

@@ -35,6 +35,7 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
 | Giv et system en hel ugeplan | `set_week_schedule(path, system, periods=[…], close_weeks=…)` |
 | Anden opbygning (U-værdi) | `search_constructions(path, "21.10")`, `set_construction(path, "21.10.12", from_element="21.10.04")` |
+| Anden vinduestype (U, g, LT) | `search_windows(path, "31.01", windows=["WinS"])`, `set_window(path, "31.01.13", from_type="Door with glazing")` |
 | Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
 | Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
 | Zonen mangler et system (personer, udstyr, lys, infiltration, varme, køling, udluftning, ventilation) | `add_system(path, zone, kind, values)` |
@@ -54,7 +55,7 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 - Brug rummenes anvendelse (IFC `usage`/`long_name` eller tegningens rumnavne) til at *foreslå* rumtyper til `check_model`. Bed brugeren bekræfte dem.
 - Revit (`.rvt`) og DWG kan ikke læses. Bed om en IFC-eksport eller en PDF.
 - Tal fra IFC og fra tegningens tekst er projektets egne. Mål aflæst på et billede er kun et groft tjek.
-- Pluginnet kan ikke tegne geometri. Afviger rum eller vinduer meget, skal det rettes i BSim's GUI. Systemer, skemaer, opbygninger og værdier kan rettes her.
+- Pluginnet tegner ikke geometri ud fra IFC eller tegninger. Afviger rum eller vinduer meget, skal det rettes i BSim's GUI. En ny model af kasseformede rum kan tegnes med `build_model` (se nedenfor). Systemer, skemaer, opbygninger og værdier kan rettes her.
 
 **Sammenligning af varianter:**
 1. Ændr kopien.
@@ -154,8 +155,12 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
   og sammenlign R (U ≈ 1 / (R + 0,17) for en ydervæg).
 - `list_constructions` viser lagene. Står der en note om, at databasen afviger, bruger BSimCLI
   databasens værdier ved kørsel.
-- Vinduer og døre skiftes ikke her. Brug `set_value` på `WINDOOR/of_type` til et andet
-  COMPLETION_ELEMENT, der allerede findes i modellen.
+- Vinduer og døre: `search_windows` viser hver vinduestypes rude (Ug, g, LT, ψ), karm og panel
+  og, med `windows=[...]`, det U typen giver netop de vinduer. `set_window` skifter typen i en
+  kopi (`from_type` = alle vinduer med en type, eller `windows`). Bemærk karmen: en type uden
+  karm (bredde 0) gør hele hullet til glas og giver mere sol ind. Typer med `problems` er
+  ufuldstændige i databasen og afvises. Databasen skal være en nyere fil (fx BSim2011.disdb);
+  rudedata i gamle Access 97-filer som SBIDATA kan ikke læses.
 
 ## Vejrfil og periode
 
@@ -271,3 +276,25 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
   - Peger ventilationen på en FAN?
 
   `check_model` finder de fleste af disse fejl.
+
+## Ny model af kasseformede rum (`build_model`)
+
+Når der ikke findes en BSim-tegning, IFC eller plantegning, kan modellen tegnes ud fra mål:
+
+- `build_model(template, output_path, rooms, windows, constructions)`. Skabelonen er en eksisterende
+  BSim-model: projekt, sted, vejrfil, database, standarder og typer genbruges; rum, geometri og
+  systemer gør ikke. Skabelonen ændres ikke.
+- Akser: x mod øst, y mod nord, z op. `width` langs x, `depth` langs y. Mål er til væggenes midte,
+  som BSim tegner. Svaret viser `net_size`, `net_floor_area` og `net_volume`, som BSim regner dem
+  (hele vægtykkelsen mod det fri, halvdelen mod et naborum). Er rummets mål givet indvendigt, så
+  gør rummet større med forskellen, og byg igen.
+- Rum, der rører hinanden, skal dele hele sider. Siden bliver indervæg eller etageadskillelse.
+  Delvis berøring afvises: del rummet i to.
+- `adiabatic: ["north", "floor", ...]` giver et naborum bag siden, der følger zonens temperatur
+  (som i BSim's Office2). Øvrige frie sider vender mod det fri: ydervæg, tag, gulv mod udeluft.
+- Vinduer: `{"room", "wall", "width", "height", "sill", "count"}` fordeles jævnt, eller med
+  `offset` fra væggens venstre ende set udefra. `type` (sfb, se `search_windows`) og
+  `overhang: {"depth", "distance"}` kan gives.
+- `constructions`: rolle → sfb for `external_wall`, `internal_wall`, `roof`, `ground_floor`,
+  `internal_floor` og `window`. Ikke givne roller tager skabelonens standarder.
+- Bagefter: systemer med `add_system`, så `check_model` og simulering.
