@@ -31,7 +31,7 @@ from bsim_mcp.adapter import drawings as DR
 from bsim_mcp.adapter import ifc as IFC
 from bsim_mcp.adapter import systems as SYS
 from bsim_mcp.adapter import variation as pv
-from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
+from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, field_text, next_version_path
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
                                      summarize)
 
@@ -48,13 +48,17 @@ BSimCLI on Windows. Always work from the model's full path.
   run_simulation -> summarize_results / results_series -> compare the variants.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
-- u_value cannot be set; change the build-up (search_constructions + set_construction).
+- u_value cannot be set; change the build-up (search_constructions + set_construction) or, for
+  windows and doors, the type (search_windows shows each pane's U, g and light transmittance,
+  and the U it gives a given window; set_window applies it).
 - Every BSim system can be made with add_system (zone systems, and shading/shutters on windows),
   person type, fans etc. included, also into BSim's empty placeholders; set_control switches an
   existing system to any control BSim accepts; set_week_schedule gives a system a whole week plan
   (periods with their own time and profile/control) in one call. Nothing has to be made in BSim first.
 - Project basis: read_ifc / compare_ifc for an IFC model (Revit: export IFC), read_drawing for PDF
-  floor plans (page images + text, scale and room areas). The plugin cannot draw geometry.
+  floor plans (page images + text, scale and room areas). It does not draw geometry from them;
+  build_model draws a new model from box-shaped rooms given by their sizes (zones, shared walls,
+  adiabatic sides, windows, overhangs), with project, weather and types from a template model.
 - Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
   (months OR weeks) match; the first matching schedule wins.
 - Long runs continue in the background: poll get_simulation_status / get_variation_status /
@@ -1092,7 +1096,7 @@ def set_construction(path: str, build_up: str, constructions: list[str] | None =
     build-up: its sfb, id or reference) and/or constructions (CONSTRUCTION names or references).
     An element with that sfb already in the model is reused, otherwise one is added. Thickness,
     resistance and U are written as BSim computes them (verified identical to BSimCLI --resave).
-    Opaque build-ups only; windows and doors are not changed here."""
+    Opaque build-ups only; windows and doors: search_windows + set_window."""
     from bsim_mcp.adapter import constructions as K
     try:
         source = Path(path).expanduser().resolve()
@@ -1114,6 +1118,149 @@ def set_construction(path: str, build_up: str, constructions: list[str] | None =
         out["note"] = ("U not written for " + ", ".join(r["u_left_to_bsim"][:5]) + ": a surface resistance is "
                        "left to BSim's defaults; BSimCLI computes U when simulating")
     return out
+
+
+# ---- windows and doors ---------------------------------------------------------------------------
+
+@tool("read", "Søg vinduestyper")
+def search_windows(path: str, text: str | None = None, windows: list[str] | None = None,
+                   database: str | None = None) -> dict:
+    """Window and door types (COMPLETION_ELEMENT) in BSim's database (the model's own .disdb
+    unless database is given), searched by sfb or name words (text, e.g. "SuperLavE" or "31.01").
+    Per type: the pane's centre U (ug, W/m²K), total solar transmittance g and light transmittance
+    lt (both at normal incidence), psi of the pane edge (W/mK), the frame (material, U, width) and
+    a panel share if any. A type with 'problems' is incomplete in the database and is refused by
+    set_window. The whole-window U depends on the window's size: give windows (WINDOOR names or
+    references) to get the U each type would give them, computed as BSim does
+    (U = (A_glass*ug + perimeter*psi + A_frame*U_frame + A_panel*U_panel) / A).
+    Types already in the model are marked with in_model and how many windows use them."""
+    from bsim_mcp.adapter import constructions as K
+    from bsim_mcp.adapter import windows as W
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        db = K.database_for(m, source, database)
+        if not db.glazing_readable:
+            raise K.DatabaseError(f"The glazing data in {db.path.name} cannot be read (an old Access 97 file); "
+                                  "give database=<a newer .disdb such as BSim2011.disdb from the BSim installation>")
+        hits = W.search(db, text)
+        used: dict[str, int] = {}
+        for w in m.objects("WINDOOR"):
+            t = m.by_rid(field_text(w, "of_type"))
+            if t is not None:
+                used[field_text(t, "sfb")] = used.get(field_text(t, "sfb"), 0) + 1
+        targets = []
+        for t in windows or []:
+            found = [c for c in m.find(t) if c.tag == "WINDOOR"]
+            if not found:
+                raise ModelError(f"No window/door '{t}'")
+            targets += found
+        for h in hits:
+            if h["sfb"] in used:
+                h["in_model"] = used[h["sfb"]]
+            if targets and not h.get("problems"):
+                wt = W.window_type(db, h["sfb"])
+                us = {}
+                for c in targets:
+                    try:
+                        us[field_text(c, "id")] = round(W.window_u(m, c, wt)["u"], 3)
+                    except ModelError as e:
+                        us[field_text(c, "id")] = str(e)
+                h["u_window"] = us
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "database": str(db.path), "count": len(hits), "types": hits[:60],
+            **({"note": f"showing 60 of {len(hits)}; narrow the text"} if len(hits) > 60 else {})}
+
+
+@tool("write", "Skift vinduestype (kopi)")
+def set_window(path: str, window_type: str, windows: list[str] | None = None, from_type: str | None = None,
+               output_path: str | None = None) -> dict:
+    """Give windows and doors another type (pane + frame) from the model's database, in a COPY of
+    the model (new file as set_value). window_type: the sfb code from search_windows, e.g.
+    "31.01.13". Choose what to change with from_type (every window now using that type: its sfb,
+    name, id or reference, e.g. "Door with glazing") and/or windows (WINDOOR names or references).
+    A type with that sfb already in the model is reused, otherwise one is added. Each window's U
+    is written as BSim computes it from its size; BSimCLI fetches the pane's g-value, light
+    transmittance and U from the database by sfb when simulating. Geometry, shading and
+    venting of the windows are not changed. Types that are incomplete in the database are refused."""
+    from bsim_mcp.adapter import constructions as K
+    from bsim_mcp.adapter import windows as W
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        db = K.database_for(m, source)
+        r = W.replace(m, db, window_type, windows, from_type)
+        if not r["fields"] and not r["added"]:
+            raise ModelError("The chosen windows already use this type")
+        saved, _, _ = _save_structural(source, m, output_path, r["added"], set(), r["fields"])
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), "element": r["element"],
+            "new_element": r["new_element"], "type": W.summary(r["type"]),
+            "changed": len(r["changes"]), "windows": r["changes"][:30]}
+
+
+# ---- geometry ------------------------------------------------------------------------------------
+
+@tool("write", "Byg model af rum (ny fil)")
+def build_model(template: str, output_path: str, rooms: list[dict], windows: list[dict] | None = None,
+                constructions: dict[str, str] | None = None, neighbour_depth: float = 1.0) -> dict:
+    """Draw a NEW model from box-shaped rooms, for when there is no BSim drawing, IFC or floor
+    plan to start from. template: an existing BSim model; its project, site, weather file,
+    database, defaults and element types are kept, its rooms, geometry and systems are not (the
+    template itself is not changed). output_path: the new file (must not exist).
+    rooms: [{"id": "Klasse", "x": 0, "y": 0, "z": 0, "width": 8.4, "depth": 7.2, "height": 3.0,
+    "zone": "Klasse", "adiabatic": ["north", "east", "west", "floor", "ceiling"]}]. Axes: x east,
+    y north, z up; width is along x, depth along y; sizes in metres, measured to the middle of the
+    walls as BSim draws them (BSim subtracts the walls itself for floor area and volume). Each
+    room is its own thermal zone unless several share a zone name. Rooms that touch must share
+    whole sides (same size); that side becomes an internal wall or floor. A side listed in
+    adiabatic gets a neighbour room behind it (neighbour_depth deep) that follows the zone's
+    temperature, as in BSim's example Office2; all other free sides face outside (walls, roof,
+    floor to outside air).
+    windows: [{"room": "Klasse", "wall": "south", "width": 2.2, "height": 1.8, "sill": 0.9,
+    "count": 3}] spaced evenly, or with "offset" (m from the wall's left end seen from outside;
+    with count, "spacing" between them), optional "type" (window type sfb, see search_windows),
+    "overhang": {"depth": 1.2, "distance": 0.3} (m; distance above the window's top), "id".
+    constructions: role -> sfb (or name) for external_wall, internal_wall, roof, ground_floor,
+    internal_floor, window; unset roles use the template's DEFAULTS. Change any of them afterwards
+    with set_construction / set_window. No systems are made: add them with add_system.
+    Verified: Office2's office rebuilt with this tool simulates hour by hour identically to the
+    original (docs/geometry.md)."""
+    from bsim_mcp.adapter import constructions as K
+    from bsim_mcp.adapter import geometry as G
+    try:
+        source = Path(template).expanduser().resolve()
+        target = Path(output_path).expanduser().resolve()
+        if target.exists():
+            raise ModelError(f"{target} already exists; give a new file name")
+        if target.suffix.lower() not in (".xml", ".disxml", ".bsimxml"):
+            raise ModelError("output_path must end in .xml, .disxml or .bsimxml")
+        m = _load(str(source))
+        db = None
+        try:
+            db = K.database_for(m, source)
+        except K.DatabaseError:
+            db = None
+        r = G.build(m, rooms, windows, constructions, float(neighbour_depth), db)
+        if db is not None and target.parent != source.parent:  # keep the database findable from the new place
+            for p in m.objects("DIS_PROJECT"):
+                if p.find("database") is not None:
+                    p.find("database").text = str(db.path.resolve())
+        saved = m.save_as(target)
+        check = Model.load(saved)
+        issues = check.validate()
+        if issues:
+            saved.unlink()
+            raise ModelError(f"The built model did not validate ({issues[:3]}); nothing was kept")
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    zone_rooms = [x for x in r["rooms"] if x["zone"]]
+    return {"ok": True, "output": str(saved), "template_unchanged": str(source), "zones": r["zones"],
+            "rooms": zone_rooms, "neighbour_rooms": [x["room"] for x in r["rooms"] if not x["zone"]],
+            "constructions": r["faces"][:60], "windows": r["windows"][:60],
+            "next": "add systems with add_system (the template's systems are not copied), then check_model"}
 
 
 # ---- parameter variation -------------------------------------------------------------------------

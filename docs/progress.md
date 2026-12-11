@@ -329,3 +329,22 @@ Lavet på grenen `v0.5.1`, så `main` og `v0.5.0` forbliver frosset til evalueri
 - **Verificeret med BSimCLI 8.26.12.1:**
   - Personer på hverdage 8-17 og lørdag 10-15 med 50 % giver netop halv last om lørdagen (`test_week_schedule_real_run`).
   - Office2 med natsænkning, sommerlukning, ugeplan for personer og natkøling + VAV gav en OK kørsel.
+
+## Version 0.6.0 (2026-12-11) – vinduestyper og geometri
+Lavet på grenen `vinduer` fra `main`. 387 tests grønne med BSimCLI 8.26.12.1.
+
+### search_windows og set_window
+- **Problem:** Vinduer kunne ikke få en ny type fra databasen, og rudens U, g og lystransmittans kunne ikke ses. Agenten måtte gætte mellem "LavE i træramme", "SuperLavE-Kr i træramme" og "SuperLavE-Kr i Alu/træ".
+- **Nye værktøjer:** `search_windows` viser typerne med rude (Ug, g, LT, ψ), karm og panel og det U, hver type giver bestemte vinduer. `set_window` skifter typen i en kopi og skriver hvert vindues U.
+- **Fra BSim's kilde:** U = (A_glas·Ug + omkreds·ψ + A_karm·U_karm + A_panel·U_panel)/A, med karmen som fladen krympet med karmbredden. Detaljer i `docs/windows.md`.
+- **Verificeret:** U regnes præcis som BSim har gemt for 18 af Office2's 20 vinduer. `glazing_material` i BSim2011.disdb læses identisk med Jet ODBC (37 rækker).
+- **Fundet:** "LavE i træramme" (31.01.12) peger på en rude, der ikke findes i BSim2011.disdb, og afvises. `BSimCLI --resave` regner ikke vinduers U om; simuleringen gør.
+
+### build_model
+- **Problem:** M2–M4 kunne ikke bygges, fordi pluginet ikke kunne tegne rum.
+- **Nyt værktøj:** `build_model` tegner en ny model af kasseformede rum: zoner, fælles vægge og dæk, adiabatiske sider (naborum med `behave_like`), vinduer og udhæng. Projekt, vejr, database og typer kommer fra en skabelon. Detaljer i `docs/geometry.md`.
+- **Verificeret med BSimCLI 8.26.12.1:** Office2's kontor bygget med værktøjet giver samme operative temperatur som originalen i alle 8.712 timer. Nettoareal og -volumen er præcis BSim's indre skal.
+- **Begrænsning:** Rum, der rører hinanden, skal dele hele sider.
+
+### Opstart
+- `.python-version` (3.14): `uv` valgte en 32-bit Python, som `ifcopenshell` ikke findes til, og serveren startede ikke.
