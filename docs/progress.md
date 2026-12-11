@@ -286,3 +286,30 @@ Plan i `docs/plan-v0.5.1.md`, detaljer i `docs/ifc-drawings.md`. Lavet på grene
   - Kølingen når −1,5 kW og er slukket under sætpunktet.
   - CO₂ stiger, og ventilation, udluftning og infiltration giver varmetab.
 - **Hints:** `check_model`'s rettelsesforslag, serverens instruktioner og skillene `bsim-modelling` og `bsim-tjek` peger nu på `add_system`. Skillene siger, at intet skal oprettes i BSim.
+
+### Alle systemer og styringer (2026-12-11)
+- **Ønske:** "Vi skal kunne dække alle systemerne og vi skal dække alle control mulighederne".
+- **Katalog:** `adapter/system_catalog.py` beskriver som data alle 15 systemtyper og alle de styringer, TSBI5 accepterer for hver, med felter og standardværdier fra BSim's kilde. Kortlægningen med fil:linje ligger i `docs/reference/bsim-systems-spec/` og `docs/bsim-systems.md` afsnit 8.
+- **`add_system`** (motoren er `adapter/systems.py`):
+  - Nye typer: fugt, blanding, gulvvarme/-køling (FLOOR_HT + FLOOR_HT_CTRL + 2 FHT_DATA), varmepumpe (laver DESIGN_PARM) samt solafskærmning og skodder på vinduer.
+  - Vinduessystemer sættes på et vindue eller på alle en zones udvendige vinduer.
+  - `control` vælger styringen:
+    - lys: light/daylight
+    - varme: thermostat/floor
+    - køling: thermostat/fan_coil
+    - ventilation: 8 styringer
+    - solafskærmning: shading/sensor/blind/glare
+  - Felter på delobjekter gives som `rolle/felt`.
+  - Varme og køling kræver nu et sætpunkt.
+- **Nyt værktøj `set_control`:** skifter styringen på et eksisterende system, eller lægger en ny periode med egen tid foran de andre (`new_schedule`). Der er nu 45 værktøjer.
+- **Tjek, der svarer til BSim's fejl:**
+  - gulvvarmens lag skal være mellem 1 og antal lag − 1 (lagene læses i databasen)
+  - dagslysstyring kræver `sf1`-`sf3` på et vindue
+  - blind/glare kræver REF_POINT med SOLAR_LIGHT_FACTOR
+  - blanding kan ikke komme fra zonen selv
+  - fugtmodel 1/2 kræver `water`
+  - RAC kræver `min_supply_ratio`, fordi GUI-standarden 0 giver ingen luft
+- **WINREG** bruges ikke af simuleringen. Vinduesåbning henvises til udluftning med `natvent` og `a_frac`.
+- **Verificeret med BSimCLI 8.26.12.1:** Alle 29 kombinationer af system og styring er kørt på Testroom (`test_systems.py::test_real_run`). Hver gav OK, og den relevante resultatvariabel var forskellig fra 0:
+  - qMixing, xLoad, WaterTempSupply/qHeatCool, qHeatPump/El, SolarShd, vbAngle, Shutter, VentOfrac og InVol
+  - `set_control` er kørt på Office2

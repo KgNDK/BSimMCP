@@ -1,0 +1,1376 @@
+{
+ "source_tree": "C:\\Development\\BSim @ d8734b7 (paths relative to it unless absolute)",
+ "matrix": {
+  ".EQUIP_SYS.": {
+   "component": "EQUIPMENT",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "DAY_PROFILE",
+     "meaning": "% of heat_load",
+     "source": "TSBI5/SIMREG.CPP:880 (unchecked cast)"
+    }
+   ],
+   "gui_controls": "DAY_PROFILE only (DISMDL/PEOPLE.CPP:826)",
+   "ofType": "CMPCTL2.h:854"
+  },
+  ".PEOP_SYS.": {
+   "component": "PEOPLE_LOAD",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "DAY_PROFILE",
+     "meaning": "% of number_of_people",
+     "source": "TSBI5/SIMREG.CPP:771; also SIMZONE.CPP:2826 (GetPeople)"
+    }
+   ],
+   "gui_controls": "DAY_PROFILE only (PEOPLE.CPP:527)",
+   "ofType": "CMPCTL2.h:423"
+  },
+  ".LIGHT_SYS.": {
+   "component": "LIGHTING",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "LIGHT_CTRL",
+     "meaning": "solar-limit + overtemperature switching of general light",
+     "source": "TSBI5/SIMREG.CPP:1064-1066, 1074-1138"
+    },
+    {
+     "tag": "DAYLIGHT_CTRL",
+     "meaning": "daylight-dimmed general light",
+     "source": "TSBI5/SIMREG.CPP:1067-1068, 1163-1232; check SIMZONE.CPP:436-459"
+    }
+   ],
+   "note": "Any other control type: switch default => no light at all (not even task) that hour, no error (SIMREG.CPP:1062-1071).",
+   "gui_controls": "LIGHT_CTRL, DAYLIGHT_CTRL (LIGHTING.CPP:844, 849)",
+   "ofType": "CMPCTL2.h:776"
+  },
+  ".MIX_SYS.": {
+   "component": "MIXING",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "MIXING_CTRL",
+     "meaning": "conditions + factor (+ optional DAY_PROFILE via has_profile)",
+     "source": "TSBI5/SIMREG.CPP:221 (unchecked cast)"
+    }
+   ],
+   "gui_controls": "MIXING_CTRL (MIXING.CPP:639)",
+   "ofType": "CMPCTL2.h:335",
+   "note": "The SYSTEM goes in the RECEIVING zone's has_service; air_source = the zone the air comes from. Zone dialog creates it only for neighbour zones (propdlg.cpp:39 once=0, 1632-1638)."
+  },
+  ".HEAT_SYS.": {
+   "component": "HEATING",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "HEATING_CTRL",
+     "meaning": "thermostat/outdoor-compensated heating",
+     "source": "TSBI5/SIMREG.CPP:292-294"
+    },
+    {
+     "tag": "FLOOR_HEAT_CTRL",
+     "meaning": "electric floor heating",
+     "source": "TSBI5/SIMREG.CPP:295-296; SIMZONE.CPP:221"
+    }
+   ],
+   "gui_controls": "HEATING_CTRL, FLOOR_HEAT_CTRL (heating.cpp:80, 85)",
+   "ofType": "CMPCTL2.h:235"
+  },
+  ".COOL_SYS.": {
+   "component": "COOLING",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "HEATING_CTRL",
+     "meaning": "cooling thermostat (same entity as heating ctrl)",
+     "source": "TSBI5/SIMREG.CPP:522-524"
+    },
+    {
+     "tag": "FAN_COIL_CTRL",
+     "meaning": "fan coil",
+     "source": "TSBI5/SIMREG.CPP:525-526"
+    }
+   ],
+   "note": "SetupCool reads HeatingCtrl::SetPoint() before the switch for both types (SIMREG.CPP:515-517).",
+   "gui_controls": "HEATING_CTRL, FAN_COIL_CTRL (heating.cpp:2130, 2137)",
+   "ofType": "CMPCTL2.h:724"
+  },
+  ".VENTING_SYS.": {
+   "component": "VENTING",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "VENTING_CTRL",
+     "meaning": "set point/factor/CO2 venting",
+     "source": "TSBI5/SIMREG.CPP:900, 929, 962; NatVent.cpp:594 (unchecked casts)"
+    }
+   ],
+   "gui_controls": "VENTING_CTRL (VENTING.CPP:742)",
+   "ofType": "CMPCTL2.h:547"
+  },
+  ".INFILT_SYS.": {
+   "component": "INFILTRATION",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "DAY_PROFILE",
+     "meaning": "% of whole infiltration expression",
+     "source": "TSBI5/SIMREG.CPP:1045 (unchecked cast)"
+    }
+   ],
+   "gui_controls": "DAY_PROFILE only (VENTING.CPP:1191)",
+   "ofType": "CMPCTL2.h:676"
+  },
+  ".VENTILATION_SYS.": {
+   "component": "VENTILATION",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "ZONE_TEMP_CTRL",
+     "meaning": "constant flow, zone temp controlled",
+     "source": "TSBI5/SIMREG.CPP:1256"
+    },
+    {
+     "tag": "INLET_CTRL",
+     "meaning": "constant flow, inlet temp curve",
+     "source": "TSBI5/SIMREG.CPP:1273"
+    },
+    {
+     "tag": "VAV_CTRL",
+     "meaning": "variable air volume",
+     "source": "TSBI5/SIMREG.CPP:1277"
+    },
+    {
+     "tag": "VAV2_CTRL",
+     "meaning": "VAV with inlet curve",
+     "source": "TSBI5/SIMREG.CPP:1292"
+    },
+    {
+     "tag": "MOISTURE_CTRL",
+     "meaning": "humidity control",
+     "source": "TSBI5/SIMREG.CPP:1307"
+    },
+    {
+     "tag": "NIGHT_COOL_CTRL",
+     "meaning": "night cooling",
+     "source": "TSBI5/SIMREG.CPP:1314; SIMZONE.CPP:528"
+    },
+    {
+     "tag": "RAC_CTRL",
+     "meaning": "recirculation air conditioning",
+     "source": "TSBI5/SIMREG.CPP:1319"
+    },
+    {
+     "tag": "NVVK_CTRL",
+     "meaning": "VAV variant (vav_max, water temp)",
+     "source": "TSBI5/SIMREG.CPP:1326; SIMVENT.CPP:1730"
+    }
+   ],
+   "gui_controls": "the same 8 (VENTILAT.CPP:3170-3212)",
+   "ofType": "CMPCTL2.h:926"
+  },
+  ".MOISTURE_SYS.": {
+   "component": "MOISTURE_LOAD",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "DAY_PROFILE",
+     "meaning": "% of load (evap_model 0) / % of wind_speed (Smith)",
+     "source": "TSBI5/SIMREG.CPP:800 (unchecked cast)"
+    }
+   ],
+   "note": "MOISTURE_CTRL is a VENTILATION control, not for MOISTURE_LOAD. TSBI5/Moist.cpp is the hygrothermal wall-layer model and does not touch MOISTURE_LOAD.",
+   "gui_controls": "DAY_PROFILE only (PEOPLE.CPP:1212)",
+   "ofType": "CMPCTL2.h:1435"
+  },
+  ".SHUTTER_SYS.": {
+   "component": "SHUTTER",
+   "owner": [
+    "WINDOOR/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "TEMP_CTRL",
+     "meaning": "close shutter when outdoor temp < temp_limit",
+     "source": "TSBI5/SIMWIN.CPP:663-669"
+    }
+   ],
+   "gui_controls": "TEMP_CTRL (WINSYST.CPP:546)",
+   "ofType": "CMPCTL2.h:1480"
+  },
+  ".SHADING_SYS.": {
+   "component": "SHADING",
+   "owner": [
+    "WINDOOR/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "SHADING_CTRL",
+     "meaning": "solar/temp shading",
+     "source": "TSBI5/SIMWIN.CPP:623-624; Shading.cpp:31"
+    },
+    {
+     "tag": "SENSOR_CTRL",
+     "meaning": "sensor based",
+     "source": "TSBI5/SIMWIN.CPP:625-626; Shading.cpp:115"
+    },
+    {
+     "tag": "BLIND_CTRL",
+     "meaning": "venetian blind (needs has_ref_point with SOLAR_LIGHT_FACTOR)",
+     "source": "TSBI5/SIMWIN.CPP:574-591, 627-628; Shading.cpp:385"
+    },
+    {
+     "tag": "GLARE_CTRL",
+     "meaning": "glare (rp_eye, rp_work ref points)",
+     "source": "TSBI5/SIMWIN.CPP:593-600, 629-630; Shading.cpp:492"
+    }
+   ],
+   "gui_controls": "same 4 (WINSYST.CPP:1285-1291)",
+   "ofType": "CMPCTL2.h:1545"
+  },
+  ".WINREG_SYS.": {
+   "component": "WINDOW_REG",
+   "owner": [
+    "WINDOOR/has_service"
+   ],
+   "controls": [],
+   "note": "No use in TSBI5 (grep WinregSys/WindowReg/WINDOW_REG: none); built as a SimSystem but ignored (SIMWIN.CPP:617-646 default). GUI offers DAY_PROFILE (WINSYST.CPP:1615). WINDOW_REG has only 'id'.",
+   "ofType": "CMPCTL2.h:1790"
+  },
+  ".FLOORHT_SYS.": {
+   "component": "FLOOR_HT",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "FLOOR_HT_CTRL",
+     "meaning": "water-based floor heating/cooling (BSimFht.dll)",
+     "source": "TSBI5/SIMREG.CPP:267; SIMZONE.CPP:301-306"
+    }
+   ],
+   "gui_controls": "FLOOR_HT_CTRL (DISMDL/FloorHt.cpp:961)",
+   "ofType": "CMPCTL2.h:1957"
+  },
+  ".HEAT_PUMP_SYS.": {
+   "component": "HEAT_PUMP",
+   "owner": [
+    "THERMAL_ZONE/has_service"
+   ],
+   "controls": [
+    {
+     "tag": "DAY_PROFILE",
+     "meaning": "% for heat pump output",
+     "source": "TSBI5/HeatPump.cpp:75 (unchecked cast)"
+    }
+   ],
+   "gui_controls": "DAY_PROFILE (DISMDL/HeatPump.cpp:396)",
+   "ofType": "CMPCTL2.h:2269"
+  }
+ },
+ "control_tags": {
+  "registered_CONTROL_subtypes": "DISMDL/CMPCTL2.cpp:1764-1808 + SYST.cpp:619 (DAY_PROFILE)",
+  "tag_to_system_types": {
+   "DAY_PROFILE": [
+    ".EQUIP_SYS.",
+    ".PEOP_SYS.",
+    ".INFILT_SYS.",
+    ".MOISTURE_SYS.",
+    ".HEAT_PUMP_SYS.",
+    "(also MIXING_CTRL.has_profile)"
+   ],
+   "HEATING_CTRL": [
+    ".HEAT_SYS.",
+    ".COOL_SYS."
+   ],
+   "FLOOR_HEAT_CTRL": [
+    ".HEAT_SYS."
+   ],
+   "FAN_COIL_CTRL": [
+    ".COOL_SYS."
+   ],
+   "MIXING_CTRL": [
+    ".MIX_SYS."
+   ],
+   "LIGHT_CTRL": [
+    ".LIGHT_SYS."
+   ],
+   "DAYLIGHT_CTRL": [
+    ".LIGHT_SYS."
+   ],
+   "VENTING_CTRL": [
+    ".VENTING_SYS."
+   ],
+   "ZONE_TEMP_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "INLET_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "VAV_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "VAV2_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "MOISTURE_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "NIGHT_COOL_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "RAC_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "NVVK_CTRL": [
+    ".VENTILATION_SYS."
+   ],
+   "FLOOR_HT_CTRL": [
+    ".FLOORHT_SYS."
+   ],
+   "TEMP_CTRL": [
+    ".SHUTTER_SYS."
+   ],
+   "SHADING_CTRL": [
+    ".SHADING_SYS."
+   ],
+   "SENSOR_CTRL": [
+    ".SHADING_SYS."
+   ],
+   "BLIND_CTRL": [
+    ".SHADING_SYS."
+   ],
+   "GLARE_CTRL": [
+    ".SHADING_SYS."
+   ]
+  },
+  "not_a_tag": [
+   "ROOM_TEMP (no such tag)",
+   "CONTROL (abstract base, SYST.cpp:614)"
+  ],
+  "type_safety": "Only HEAT/COOL/LIGHT/VENTILATION/SHADING switch on ctrl->Type(); MIX, PEOP, EQUIP, INFILT, MOISTURE, VENTING, SHUTTER, FLOORHT, HEAT_PUMP cast without checking, so a wrong tag is undefined behaviour. Build only checks: control present, DAY_PROFILE active, time def present+active (SIMBUILD.CPP:236-279)."
+ },
+ "objects": {
+  "SYSTEM": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "zone systems: one of Heating, Heating2, Cooling, Floor Heating/Cooling, Heat Pump, PeopleLoad, MoistureLoad, Equipment, Lighting, Venting, Infiltration, Mixing, Ventilation (DISVIEW/propdlg.cpp:24-39); window systems: Shutter, SolarShading, Regulation (DISVIEW/propdlg.cpp:41-45, winprop.cpp:189-194)",
+     "source": "DISVIEW/propdlg.cpp:1627-1628"
+    },
+    {
+     "name": "active",
+     "kind": "int",
+     "default": "1 if the zone-dialog checkbox is checked, else 0 (zone, propdlg.cpp:1630); always 1 for window systems (propdlg.cpp:984)",
+     "values": [
+      "0",
+      "1"
+     ],
+     "meaning": "0 = system skipped completely at build (TSBI5/SIMBUILD.CPP:755-756 zone, 977 windoor). Not the same as 'scheduled this hour'.",
+     "source": "DISMDL/SYST.h:216; SYST.cpp:297"
+    },
+    {
+     "name": "has_component",
+     "kind": "ref",
+     "default": "$ (Mixing created from the zone dialog gets a new MIXING 'Mix-<sourceZone>' with air_flow 0, air_source=<neighbour zone>, DISVIEW/propdlg.cpp:1632-1638)",
+     "ref": "single",
+     "target": [
+      "COMPONENT subtype: HEATING COOLING MIXING PEOPLE_LOAD EQUIPMENT LIGHTING VENTING INFILTRATION VENTILATION MOISTURE_LOAD SHUTTER SHADING WINDOW_REG FLOOR_HT HEAT_PUMP"
+     ],
+     "meaning": "The component decides the system type in the simulation (theSys->type = s1->OfType(), SIMBUILD.CPP:760; System::OfType SYST.cpp:318-321). $ => OfType -1, Scheduled() returns -1 => never active (SYST.cpp:323-342).",
+     "source": "SYST.cpp:298 (rSTEPref ... COMPONENT)"
+    },
+    {
+     "name": "has_schedule",
+     "kind": "ref",
+     "default": "(empty list)",
+     "ref": "list",
+     "target": [
+      "SCHEDULE"
+     ],
+     "meaning": "Ordered; first SCHEDULE whose TIME_DEFINITION matches the hour wins (SYST.cpp:323-342). Empty => build error 'Missing Schedule for System' (SIMBUILD.CPP:272-276).",
+     "source": "SYST.cpp:299"
+    },
+    {
+     "name": "system_type",
+     "kind": "enum",
+     "default": "the SysType of the list entry",
+     "values": [
+      ".EQUIP_SYS.",
+      ".PEOP_SYS.",
+      ".LIGHT_SYS.",
+      ".MIX_SYS.",
+      ".HEAT_SYS.",
+      ".COOL_SYS.",
+      ".VENTING_SYS.",
+      ".INFILT_SYS.",
+      ".VENTILATION_SYS.",
+      ".MOISTURE_SYS.",
+      ".SHUTTER_SYS.",
+      ".SHADING_SYS.",
+      ".WINREG_SYS.",
+      ".FLOORHT_SYS.",
+      ".HEAT_PUMP_SYS."
+     ],
+     "meaning": "Stored only; GUI uses it (icons, DISVIEW/winprop.cpp:196-200 FindSystem). Simulation uses has_component's class instead (SIMBUILD.CPP:760). Write it consistent with the component.",
+     "source": "DISMDL/SYST.cpp:107-124, 301"
+    }
+   ],
+   "defaults_source": "DISVIEW/propdlg.cpp:1627-1638 (zone 'Systems' checklist, new System); DISVIEW/propdlg.cpp:981-985 (window systems); constructor SYST.h:247-255 (active 0, has_component NULL, has_schedule empty, system_type 0=.EQUIP_SYS.)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\TestroomMixing\\TestroomMixing.disxml:213",
+    "xml": "<SYSTEM rid=\"#901\"><id>Mixing</id><active>1</active><has_component>#902</has_component><has_schedule>#903</has_schedule><system_type>.MIX_SYS.</system_type></SYSTEM>"
+   }
+  },
+  "SCHEDULE": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "",
+     "meaning": "GUI never sets it (always empty)",
+     "source": "SYSPAGE.CPP:180"
+    },
+    {
+     "name": "has_control",
+     "kind": "ref",
+     "default": "$",
+     "ref": "single",
+     "target": [
+      "CONTROL subtype, see matrix"
+     ],
+     "meaning": "Control used while this schedule is the first matching one. $ => build error 'Missing Control for System' (SIMBUILD.CPP:239-244).",
+     "source": "SYST.cpp:130 (rSTEPref ... CONTROL, true)"
+    },
+    {
+     "name": "has_time_definition",
+     "kind": "ref",
+     "default": "$",
+     "ref": "single",
+     "target": [
+      "TIME_DEFINITION"
+     ],
+     "meaning": "$ => build error 'Missing TimeDefinition for System' (SIMBUILD.CPP:256-261)",
+     "source": "SYST.cpp:131"
+    }
+   ],
+   "defaults_source": "DISMDL/SYSPAGE.CPP:178-188 (CSchedulePage::OnNew) and SYSPAGE.CPP:1345-1373 (ChangeTimedef/ChangeControl create an empty Schedule when none); constructor SYST.h:109-114",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:629",
+    "xml": "<SCHEDULE rid=\"#680\"><id></id><has_control>#681</has_control><has_time_definition>#682</has_time_definition></SCHEDULE>"
+   }
+  },
+  "TIME_DEFINITION": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Time<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "hour",
+     "kind": "text",
+     "default": "1-24",
+     "unit": "hour numbers 1-24",
+     "meaning": "List of hours/ranges, e.g. '9-17 20'. Hour n = (n-1):00-n:00.",
+     "source": "SYST.h:194 (TimeDefinitionInit); SYST.cpp:268-289"
+    },
+    {
+     "name": "day",
+     "kind": "text",
+     "default": "1-7",
+     "unit": "weekday 1-7",
+     "meaning": "1 = Monday per help (see existing doc).",
+     "source": "SYST.h:194"
+    },
+    {
+     "name": "week",
+     "kind": "text",
+     "default": "",
+     "unit": "week 1-53",
+     "meaning": "Active if hour AND day AND (month OR week) match.",
+     "source": "SYST.cpp:279-289"
+    },
+    {
+     "name": "month",
+     "kind": "text",
+     "default": "",
+     "unit": "month 1-12",
+     "meaning": "With BOTH week and month empty the definition is never active => build error 'TimeDefinition ... never active' (SIMBUILD.CPP:262-269). A GUI-new TIME_DEFINITION is therefore invalid until a month/week is chosen.",
+     "source": "SYST.cpp:268-277"
+    },
+    {
+     "name": "tariff_class",
+     "kind": "int",
+     "default": "0",
+     "values": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7"
+     ],
+     "meaning": "Energy accounting only; Scheduled() returns it, active = tariff>=0",
+     "source": "SYST.cpp:336; SYST.h:203"
+    },
+    {
+     "name": "protect",
+     "kind": "int",
+     "default": "0",
+     "meaning": "GUI protect flag; not used by simulation (no TSBI5 use found)",
+     "source": "SYST.h:204"
+    }
+   ],
+   "defaults_source": "DISMDL/SYSPAGE.CPP:541-552 (CTimePage::OnNew) -> constructor defaults SYST.h:200-206 + TimeDefinitionInit SYST.h:194",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:631",
+    "xml": "<TIME_DEFINITION rid=\"#682\"><id>Summer</id><hour>9-17</hour><day>1-5</day><week></week><month>5-9</month><tariff_class>0</tariff_class><protect>0</protect></TIME_DEFINITION>"
+   }
+  },
+  "DAY_PROFILE": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "DayProfile<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "hour",
+     "kind": "text",
+     "default": "",
+     "unit": "'<pct>% <h>' or '<pct>% <h1>-<h2>' items, space/tab separated",
+     "meaning": "Percent per hour 1-24; later items overwrite earlier; unlisted hours = 0; h1>h2 wraps midnight; pct>100 clipped to 100; GUI joins its list rows with TAB. Empty/all-zero => build error 'DayProfile ... never active' (SIMBUILD.CPP:246-254). id starting '@!-' makes the profile negative (SYST.cpp:599).",
+     "source": "SYST.cpp:383-478 (parser), 586-609; GUI SYSPAGE.CPP:1076-1094"
+    },
+    {
+     "name": "percent",
+     "kind": "int",
+     "default": "0",
+     "meaning": "Not used by the simulation",
+     "source": "SYST.h:298, 334"
+    },
+    {
+     "name": "protect",
+     "kind": "int",
+     "default": "0",
+     "meaning": "GUI protect flag",
+     "source": "SYST.h:299, 335"
+    }
+   ],
+   "defaults_source": "DISMDL/SYSPAGE.CPP:1225-1238 (CDayProfPage::OnNew: only id set; hour stays '' from constructor SYST.h:331-337) => a GUI-new profile is invalid until hours are entered",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:650",
+    "xml": "<DAY_PROFILE rid=\"#699\"><id>100-50pct</id><hour>100%9-12 100%14-17</hour><percent>100</percent><protect>0</protect></DAY_PROFILE>"
+   }
+  },
+  "MIXING": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Mixing<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "air_flow",
+     "kind": "number",
+     "default": "0.05 (Mixing page New); 0 when auto-created from the zone dialog (propdlg.cpp:1632-1638)",
+     "unit": "m3/s",
+     "meaning": "Volume flow from air_source INTO this zone (one-way): this zone gets volIn with source T/x/CO2, source zone gets volOut (SIMREG.CPP:251-255; SIMVENT.CPP:58-78, 80-98). Effective flow = factor*profile%*air_flow.",
+     "source": "CMPCTL2.cpp:155; DisMdl.rc 'Air Flow (m3/s)' (IDD_MIXING)"
+    },
+    {
+     "name": "air_source",
+     "kind": "ref",
+     "default": "$ (Mixing page cannot set it: IDC_MIXING_ZONE is WS_DISABLED, DisMdl.rc IDD_MIXING, and excluded from EnableWnd MIXING.CPP:157-159); zone-dialog path sets the neighbour zone (propdlg.cpp:1636)",
+     "ref": "single",
+     "target": [
+      "THERMAL_ZONE",
+      "ROOM (only a room that is a SimVirtualZone; if it 'behaves like' a zone that zone is used)"
+     ],
+     "meaning": "STEP SELECT, written as '#n'. Source zone must not be the zone itself ('Mixing from itself'). $ => build error 'Mixing missing air source' (TSBI5/SIMZONE.CPP:136-143). GUI list = neighbour zones except itself (MIXING.CPP:133-140, 644).",
+     "source": "CMPCTL2.h:321 (STEPselect); CMPCTL2.cpp:157 rSTEPsel; SIMZONE.CPP:132-170"
+    }
+   ],
+   "defaults_source": "DISMDL/MIXING.CPP:232-244 (CMixingPage::OnNew); constructor CMPCTL2.h:342-348 (air_flow 0)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\TestroomMixing\\TestroomMixing.disxml:214",
+    "xml": "<MIXING rid=\"#902\"><id>MixFrom351</id><air_flow>0.05</air_flow><air_source>#6</air_source></MIXING>"
+   }
+  },
+  "MIXING_CTRL": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "MixingCtrl<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "temp_limit",
+     "kind": "number",
+     "default": "20",
+     "unit": "degC (zone air temp)",
+     "meaning": "If temp_difference>=0: mix only while t_zone < temp_limit; if temp_difference<0: only while t_zone > temp_limit. Ignored when temp_difference==0.",
+     "source": "SIMREG.CPP:225-238; MIXING.CPP:550"
+    },
+    {
+     "name": "temp_difference",
+     "kind": "number",
+     "default": "0",
+     "unit": "K",
+     "meaning": "|x|<0.0001 => always active (subject to min_outdoor_temp). >0: active when t_source > t_zone + dT (and t_zone<temp_limit) = heating by transfer. <0: active when t_source < t_zone + dT (and t_zone>temp_limit) = cooling. t_zone/t_source are air temps (air.T(), mx.Air()->T()).",
+     "source": "SIMREG.CPP:225-238; MIXING.CPP:551"
+    },
+    {
+     "name": "min_outdoor_temp",
+     "kind": "number",
+     "default": "5",
+     "unit": "degC outdoor",
+     "meaning": "No mixing at all when outdoor temp < this (checked first, always).",
+     "source": "SIMREG.CPP:223-224; MIXING.CPP:552"
+    },
+    {
+     "name": "factor",
+     "kind": "number",
+     "default": "1",
+     "unit": "-",
+     "meaning": "Multiplies air_flow. factor < 0.01 is treated as 1.0 (sim and dialog), so 0 cannot switch mixing off.",
+     "source": "SIMREG.CPP:242-244; MIXING.CPP:548, 372; CMPCTL2.h:382 (MixingCtrlInit factor=1)"
+    },
+    {
+     "name": "has_profile",
+     "kind": "ref",
+     "default": "$ (OnNew keeps the page's current profile selection; on a fresh dialog that is (None) => $)",
+     "ref": "single",
+     "target": [
+      "DAY_PROFILE"
+     ],
+     "meaning": "Optional extra hourly factor: flow *= profile%(hour)/100. Not checked by the build for 'never active'.",
+     "source": "SIMREG.CPP:246-247; CMPCTL2.cpp:178 (rSTEPref ... DAY_PROFILE, true); MIXING.CPP:390, 426-457"
+    }
+   ],
+   "defaults_source": "DISMDL/MIXING.CPP:543-557 (CMixingCtrlPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\TestroomMixing\\TestroomMixing.disxml:216",
+    "xml": "<MIXING_CTRL rid=\"#904\"><id>AlwaysMix</id><temp_limit>0</temp_limit><temp_difference>0</temp_difference><min_outdoor_temp>-100</min_outdoor_temp><factor>1</factor><has_profile>$</has_profile></MIXING_CTRL>"
+   },
+   "example_gui": {
+    "file": "C:\\Development\\BSim2\\.testmodels\\BOLIG+\\Bolig+ 20150316.disxml:3256",
+    "xml": "<MIXING_CTRL rid=\"#3406\"><id>MixingCtrl8974</id><temp_limit>22</temp_limit><temp_difference>0</temp_difference><min_outdoor_temp>-40</min_outdoor_temp><factor>1</factor><has_profile>$</has_profile></MIXING_CTRL>"
+   }
+  },
+  "MOISTURE_LOAD": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "MoistureLoad<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "load",
+     "kind": "number",
+     "default": "0.5",
+     "unit": "kg/h (per zone, absolute)",
+     "meaning": "Used only when evap_model=0: xmoist = profile%/100 * load (SIMREG.CPP:871), added to the zone air moisture balance together with people moisture (SIMZONE.CPP:2910). Ignored for evap_model>0 (dialog disables it, PEOPLE.CPP:1041-1046).",
+     "source": "CMPCTL2.cpp:766; DisMdl.rc IDD_MOISTURE 'Load (kg/h)'; PEOPLE.CPP:1130"
+    },
+    {
+     "name": "evap_model",
+     "kind": "int",
+     "default": "0",
+     "values": [
+      "0",
+      "1",
+      "2"
+     ],
+     "meaning": "0 = '(Disabled)' plain moisture load; 1 = Shah (swimming-pool evaporation, analytical correlation); 2 = Smith. Combo strings from DisMdl.rc IDD_MOISTURE DLGINIT; enum {Unknown, Shah, Smith} CMPCTL2.h:1437. With 1/2 the evaporation E0 is computed from the water surface temperature (surface node of the 'water' construction) and zone air, corrected by people count (GetPeople) and water area; latent heat hw*E0 [W/m2] goes to the water face qx; xmoist = E0*area [kg/h]. Shah ignores the profile %; Smith scales only wind_speed by profile %.",
+     "source": "SIMREG.CPP:804-868; CMPCTL2.cpp:767; PEOPLE.CPP:1131, 1059-1066"
+    },
+    {
+     "name": "wind_speed",
+     "kind": "number",
+     "default": "0.1",
+     "unit": "m/s at water surface",
+     "meaning": "Only Smith model (v0 = profile% * wind_speed). Dialog enables it only for Smith (PEOPLE.CPP:1052-1055).",
+     "source": "SIMREG.CPP:808, 857; DisMdl.rc 'Wind Speed (m/s) at Water Surface'; PEOPLE.CPP:1132"
+    },
+    {
+     "name": "water",
+     "kind": "ref",
+     "default": "$",
+     "ref": "single",
+     "target": [
+      "CONSTRUCTION subtype bounding the zone (WALL, FLOOR, CEILING, WINDOOR, CONSTRUCTION)"
+     ],
+     "meaning": "Construction (enclosing element) representing the pool water surface. Required when evap_model>0: matched against the zone's face sides; not found => build error 'Missing or wrong construction repr. water' (SIMZONE.CPP:465-491). Dialog lists enclosing elements of the zone's rooms (PEOPLE.CPP:976-1015).",
+     "source": "CMPCTL2.cpp:769 (rSTEPref ... CONSTRUCTION, false); CMPCTL2.h:1413"
+    }
+   ],
+   "defaults_source": "DISMDL/PEOPLE.CPP:1123-1137 (CMoisturePage::OnNew); constructor CMPCTL2.h:1447-1455",
+   "example": {
+    "file": "C:\\Development\\BSim2\\.testmodels\\BOLIG+\\Bolig+ 20150316.disxml:3955",
+    "xml": "<MOISTURE_LOAD rid=\"#4122\"><id>MoistureLoad11573</id><load>0.52</load><evap_model>0</evap_model><wind_speed>0.1</wind_speed><water>$</water></MOISTURE_LOAD>"
+   }
+  },
+  "LIGHTING": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Lighting<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "task",
+     "kind": "number",
+     "default": "0.05",
+     "unit": "kW per zone",
+     "meaning": "Task light: on whenever the system is scheduled, 50/50 conv/rad, not scaled by any control (SIMREG.CPP:1084-1094, 1168-1176).",
+     "source": "DisMdl.rc IDD_LIGHTING 'Task Lighting (kW)'; LIGHTING.CPP:233"
+    },
+    {
+     "name": "general",
+     "kind": "number",
+     "default": "0.2",
+     "unit": "kW per zone",
+     "meaning": "General light. LIGHT_CTRL: factor*general when 0.001*qsun < limit (SIMREG.CPP:1099-1100). DAYLIGHT_CTRL: general*LightEff(f, light_type) (SIMREG.CPP:1178, 1217-1220).",
+     "source": "LIGHTING.CPP:234; DisMdl.rc 'General Lighting (kW)'"
+    },
+    {
+     "name": "general_lux",
+     "kind": "number",
+     "default": "200",
+     "unit": "lux",
+     "meaning": "Illuminance from full general light; DAYLIGHT_CTRL only: f = (daylight_level - daylight)/general_lux, f=1 if general_lux<10.",
+     "source": "SIMREG.CPP:1188-1198; LIGHTING.CPP:235"
+    },
+    {
+     "name": "light_type",
+     "kind": "int",
+     "default": "1",
+     "values": [
+      "0",
+      "1"
+     ],
+     "meaning": "0 = 'Incandescent', 1 = 'Fluorescent' (IDC_LIGHTING_TYPE DLGINIT, DisMdl.rc IDD_LIGHTING, unsorted combo). Only used by DAYLIGHT_CTRL via LightEff: 0: f<0.1 -> 0 else 0.9f+0.1; 1: 0.01*((-0.00532*F+1.25296)*F+27.914), F=100f.",
+     "source": "SIMREG.CPP:1141-1161, 1220; LIGHTING.CPP:238 (SetCurSel(1))"
+    },
+    {
+     "name": "daylight_limit",
+     "kind": "number",
+     "default": "0.2",
+     "unit": "kW (total solar into zone, qsun)",
+     "meaning": "LIGHT_CTRL only: general light on while 0.001*qsun < limit; overridden by LIGHT_CTRL.solar_limit if > 1e-5. Dialog label 'Solar Limit (kW)'.",
+     "source": "SIMREG.CPP:1099-1100; LIGHTING.CPP:236"
+    },
+    {
+     "name": "exhaust_part",
+     "kind": "number",
+     "default": "0",
+     "unit": "- (0-1)",
+     "meaning": "Part of general light going straight to exhaust, only when a ventilation system with exhaust flow is active.",
+     "source": "SIMREG.CPP:1107, 1180; LIGHTING.CPP:237"
+    }
+   ],
+   "defaults_source": "DISMDL/LIGHTING.CPP:227-243 (CLightingPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:645",
+    "xml": "<LIGHTING rid=\"#686\"><id>OfficeLight</id><task>0.018</task><general>0.15</general><general_lux>200</general_lux><light_type>1</light_type><daylight_limit>0.12</daylight_limit><exhaust_part>0</exhaust_part></LIGHTING>"
+   }
+  },
+  "LIGHT_CTRL": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "LightCtrl<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "factor",
+     "kind": "number",
+     "default": "1",
+     "unit": "-",
+     "meaning": "Multiplies LIGHTING.general (not task).",
+     "source": "SIMREG.CPP:1100; LIGHTING.CPP:495"
+    },
+    {
+     "name": "sun_limit",
+     "kind": "number",
+     "default": "0.1",
+     "unit": "kW (qsun)",
+     "meaning": "Dialog 'Lower Limit (kW)'. General light switched off in RegLight when top > temp_max AND 0.001*qsun > sun_limit.",
+     "source": "SIMREG.CPP:1125; LIGHTING.CPP:496"
+    },
+    {
+     "name": "temp_max",
+     "kind": "number",
+     "default": "28",
+     "unit": "degC operative",
+     "meaning": "Overtemperature switch-off threshold.",
+     "source": "SIMREG.CPP:1115, 1125; LIGHTING.CPP:497"
+    },
+    {
+     "name": "solar_limit",
+     "kind": "number",
+     "default": "0.2",
+     "unit": "kW (qsun)",
+     "meaning": "If > 1e-5 replaces LIGHTING.daylight_limit.",
+     "source": "SIMREG.CPP:1099; LIGHTING.CPP:498"
+    }
+   ],
+   "defaults_source": "DISMDL/LIGHTING.CPP:488-503 (CLightingCtrlPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:646",
+    "xml": "<LIGHT_CTRL rid=\"#697\"><id>LightCtrl584</id><factor>1</factor><sun_limit>0.1</sun_limit><temp_max>26</temp_max><solar_limit>0</solar_limit></LIGHT_CTRL>"
+   }
+  },
+  "DAYLIGHT_CTRL": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "DaylightCtrl<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "daylight_level",
+     "kind": "number",
+     "default": "200",
+     "unit": "lux",
+     "meaning": "Desired light level. Zone daylight = sum over the zone's external WINDOORs of (sf1*sun + sf2*diffuse + sf3*ground)*transmittance (SIMBUILD.CPP:1655-1688). daylight > level => f=0 (lights off).",
+     "source": "SIMREG.CPP:1184-1198; LIGHTING.CPP:752; DisMdl.rc 'Desired Light Level (lux)'"
+    },
+    {
+     "name": "switch_off",
+     "kind": "number",
+     "default": "0",
+     "unit": "% of full general light",
+     "meaning": "If 100*f < switch_off the general light is set to 0.",
+     "source": "SIMREG.CPP:1217-1218; LIGHTING.CPP:753; DisMdl.rc 'SwitchOff (%)'"
+    },
+    {
+     "name": "has_control_form",
+     "kind": "enum",
+     "default": ".DAY_ON_OFF.",
+     "values": [
+      ".DAY_ON_OFF.",
+      ".DAY_STEP2.",
+      ".DAY_STEP3.",
+      ".DAY_STEP4.",
+      ".DAY_CONT.",
+      ".DAY_USER."
+     ],
+     "meaning": "CONT: f = clamp((level-daylight)/general_lux,0,1). ON_OFF/STEPn: same f rounded up to 1/n steps (n=1..4). USER: f=1 whenever daylight <= level (and sets LightOn so later daylight systems in the zone that hour stay on). GUI labels On/Off, 2 step, 3 step, 4 step, Continuous, User.",
+     "source": "CMPCTL2.cpp:28-36, 957; SIMREG.CPP:1184-1207; DisMdl.rc IDD_DAYLIGHT_CTRL DLGINIT; LIGHTING.CPP:754"
+    }
+   ],
+   "defaults_source": "DISMDL/LIGHTING.CPP:745-759 (CDaylightCtrlPage::OnNew)",
+   "requires": "No direct references. Build check: at least one external WINDOOR of the zone must have sf1, sf2 or sf3 > 0, else error 'DaylightCtrl: No solar light factors defined for the thermal zone' (TSBI5/SIMZONE.CPP:436-459). WINDOOR.sf1..sf3 (fractions, e.g. 0.01193) are written by BSim's daylight tool for the ROOM reference point (DANLIGHT/daylight.cpp:1029-1041); REF_POINT / SOLAR_LIGHT_FACTOR are NOT needed by DAYLIGHT_CTRL (used for per-ref-point output and BLIND_CTRL/GLARE_CTRL, SIMWIN.CPP:574-600). LIGHTING.daylight_limit and LIGHT_CTRL fields are ignored; no factor.",
+   "example": {
+    "file": "C:\\Development\\BSim2\\.testmodels\\BOLIG+\\Bolig+ 20150316.disxml:3241",
+    "xml": "<DAYLIGHT_CTRL rid=\"#3386\"><id>DaylightCtrl8967</id><daylight_level>200</daylight_level><switch_off>0</switch_off><has_control_form>.DAY_ON_OFF.</has_control_form></DAYLIGHT_CTRL>"
+   }
+  },
+  "PEOPLE_LOAD": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "PeopleLoad<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "number_of_people",
+     "kind": "number",
+     "default": "1",
+     "unit": "persons per zone (absolute)",
+     "meaning": "Scaled by DAY_PROFILE %.",
+     "source": "CMPCTL2.cpp:201; SIMREG.CPP:773-785; PEOPLE.CPP:330"
+    },
+    {
+     "name": "people_type",
+     "kind": "ref",
+     "default": "the person currently selected on the page (curPerson), $ if none",
+     "ref": "single",
+     "target": [
+      "PEOPLE"
+     ],
+     "meaning": "$ => all people loads 0, no error (CMPCTL2.cpp:217-233).",
+     "source": "CMPCTL2.cpp:202 (rSTEPref ... PEOPLE, false); PEOPLE.CPP:142"
+    }
+   ],
+   "defaults_source": "DISMDL/PEOPLE.CPP:323-335 (CPeoplePage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2Co2\\Office2Co2.disxml:650",
+    "xml": "<PEOPLE_LOAD rid=\"#688\"><id>OfficePeople</id><number_of_people>2</number_of_people><people_type>#2000</people_type></PEOPLE_LOAD>"
+   }
+  },
+  "PEOPLE": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Person<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "person_heat",
+     "kind": "number",
+     "default": "0.1",
+     "unit": "kW/person (dry)",
+     "meaning": "50/50 conv/rad",
+     "source": "PEOPLE.CPP:434; SIMREG.CPP:775, 789-791"
+    },
+    {
+     "name": "person_moist",
+     "kind": "number",
+     "default": "0.06",
+     "unit": "kg/h/person",
+     "source": "PEOPLE.CPP:436; SIMREG.CPP:783"
+    },
+    {
+     "name": "protect",
+     "kind": "int",
+     "default": "0",
+     "meaning": "GUI protect flag (blocks renaming, PEOPLE.CPP:405)",
+     "source": "CMPCTL2.h:452"
+    },
+    {
+     "name": "person_co2",
+     "kind": "number",
+     "default": "20.4",
+     "unit": "l/h/person",
+     "meaning": "0 with heat>0 on load => 204*person_heat (CMPCTL2.h:474-484)",
+     "source": "PEOPLE.CPP:433"
+    },
+    {
+     "name": "person_lat_heat",
+     "kind": "number",
+     "default": "0.041",
+     "unit": "kW/person latent",
+     "meaning": "100% convective; dropped when moisture+latent options both on",
+     "source": "PEOPLE.CPP:435; SIMREG.CPP:779"
+    }
+   ],
+   "defaults_source": "DISMDL/PEOPLE.CPP:426-441 (CPeoplePage::OnNew0)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2Co2\\Office2Co2.disxml:649",
+    "xml": "<PEOPLE rid=\"#2000\"><id>Standard</id><person_heat>0.1</person_heat><person_moist>0.06</person_moist><protect>0</protect><person_co2>20.4</person_co2><person_lat_heat>0</person_lat_heat></PEOPLE>"
+   }
+  },
+  "EQUIPMENT": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Equipment<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "heat_load",
+     "kind": "number",
+     "default": "0.3",
+     "unit": "kW per zone",
+     "meaning": "W = 1000*profile%/100*heat_load",
+     "source": "PEOPLE.CPP:746; SIMREG.CPP:882-884"
+    },
+    {
+     "name": "part_to_air",
+     "kind": "number",
+     "default": "0.5",
+     "unit": "- (0-1)",
+     "meaning": "convective part; rest radiant",
+     "source": "PEOPLE.CPP:747; SIMREG.CPP:886-890"
+    }
+   ],
+   "defaults_source": "DISMDL/PEOPLE.CPP:739-752 (CEquipmentPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\BSimFht\\Models\\GulvvarmeTest4.xml:87",
+    "xml": "<EQUIPMENT rid=\"#84\"><id>Equipment377</id><heat_load>0.125</heat_load><part_to_air>0.5</part_to_air></EQUIPMENT>"
+   }
+  },
+  "INFILTRATION": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Infiltration<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "basic_air_change",
+     "kind": "number",
+     "default": "0.5",
+     "unit": "1/h",
+     "source": "VENTING.CPP:1108; SIMREG.CPP:1053-1054"
+    },
+    {
+     "name": "temp_factor",
+     "kind": "number",
+     "default": "0",
+     "unit": "1/h per K^temp_power",
+     "meaning": "times |t_air - t_out|^temp_power (1 if diff<0.001)",
+     "source": "VENTING.CPP:1109; SIMREG.CPP:1049-1054"
+    },
+    {
+     "name": "temp_power",
+     "kind": "number",
+     "default": "0.5",
+     "unit": "-",
+     "source": "VENTING.CPP:1110"
+    },
+    {
+     "name": "wind_factor",
+     "kind": "number",
+     "default": "0",
+     "unit": "1/h per m/s",
+     "source": "VENTING.CPP:1111; SIMREG.CPP:1054"
+    }
+   ],
+   "defaults_source": "DISMDL/VENTING.CPP:1102-1116 (CInfiltPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\.testmodels\\Cfd1.disxml:603",
+    "xml": "<INFILTRATION rid=\"#624\"><id>Infiltration1</id><basic_air_change>0.5</basic_air_change><temp_factor>0</temp_factor><temp_power>0.5</temp_power><wind_factor>0</wind_factor></INFILTRATION>"
+   }
+  },
+  "HEATING": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Heating<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "max_power",
+     "kind": "number",
+     "default": "1",
+     "unit": "kW (unit=0) or W/m2 floor (unit=1)",
+     "source": "heating.cpp:371"
+    },
+    {
+     "name": "fixed_part",
+     "kind": "number",
+     "default": "0",
+     "unit": "- (0-1)",
+     "source": "heating.cpp:373"
+    },
+    {
+     "name": "part_to_air",
+     "kind": "number",
+     "default": "0.6",
+     "unit": "-",
+     "source": "heating.cpp:372"
+    },
+    {
+     "name": "unit",
+     "kind": "int",
+     "default": "0 (dialog checkbox state; unchecked on a fresh dialog)",
+     "values": [
+      "0",
+      "1"
+     ],
+     "meaning": "0 kW, 1 W/m2",
+     "source": "heating.cpp:245"
+    },
+    {
+     "name": "central",
+     "kind": "bool",
+     "default": ".F. (checkbox state)",
+     "values": [
+      ".T.",
+      ".F."
+     ],
+     "source": "heating.cpp:246; CMPCTL2.h:249"
+    }
+   ],
+   "defaults_source": "DISMDL/heating.cpp:365-378 (CHeatingPage::OnNew) + PutData heating.cpp:238-248",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:637",
+    "xml": "<HEATING rid=\"#683\"><id>Heating577</id><max_power>1</max_power><fixed_part>0.1</fixed_part><part_to_air>0.6</part_to_air><unit>0</unit><central>.F.</central></HEATING>"
+   }
+  },
+  "HEATING_CTRL": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "HeatCtrl<n> (heating sheet) / CoolCtrl<n> (cooling sheet)",
+     "source": "heating.cpp:801"
+    },
+    {
+     "name": "factor",
+     "kind": "number",
+     "default": "1",
+     "unit": "-",
+     "source": "heating.cpp:803"
+    },
+    {
+     "name": "set_point",
+     "kind": "number",
+     "default": "25 (both heating and cooling)",
+     "unit": "degC operative (sensor zone)",
+     "source": "heating.cpp:805"
+    },
+    {
+     "name": "design_temp",
+     "kind": "number",
+     "default": "-12 heating / 26 cooling",
+     "unit": "degC outdoor",
+     "source": "heating.cpp:802"
+    },
+    {
+     "name": "min_power",
+     "kind": "number",
+     "default": "0.5 heating / -0.5 cooling",
+     "unit": "same as HEATING/COOLING unit",
+     "source": "heating.cpp:804"
+    },
+    {
+     "name": "te_min",
+     "kind": "number",
+     "default": "17 heating / 10 cooling",
+     "unit": "degC outdoor",
+     "source": "heating.cpp:806"
+    },
+    {
+     "name": "sensor",
+     "kind": "ref",
+     "default": "$",
+     "ref": "single",
+     "target": [
+      "THERMAL_ZONE"
+     ],
+     "meaning": "$ = own zone",
+     "source": "heating.cpp:807; CMPCTL2.cpp:132"
+    }
+   ],
+   "defaults_source": "DISMDL/heating.cpp:795-811 (CHeatingCtrlPage::OnNew; 'heat' flag = heating vs cooling sheet)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:639",
+    "xml": "<HEATING_CTRL rid=\"#692\"><id>HeatingCtrl578</id><factor>1</factor><set_point>20</set_point><design_temp>-12</design_temp><min_power>0</min_power><te_min>17</te_min><sensor>$</sensor></HEATING_CTRL>"
+   }
+  },
+  "COOLING": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Cooling<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "max_power",
+     "kind": "number",
+     "default": "-1",
+     "unit": "kW or W/m2 (unit), negative",
+     "source": "heating.cpp:1686"
+    },
+    {
+     "name": "part_to_air",
+     "kind": "number",
+     "default": "0.6",
+     "unit": "-",
+     "source": "heating.cpp:1687"
+    },
+    {
+     "name": "unit",
+     "kind": "int",
+     "default": "0 (checkbox state)",
+     "values": [
+      "0",
+      "1"
+     ],
+     "source": "heating.cpp:1556"
+    },
+    {
+     "name": "central",
+     "kind": "bool",
+     "default": ".F. (checkbox state)",
+     "values": [
+      ".T.",
+      ".F."
+     ],
+     "source": "heating.cpp:1557"
+    }
+   ],
+   "defaults_source": "DISMDL/heating.cpp:1680-1692 (CCoolingPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\TestroomCooling\\TestroomCooling.disxml:214",
+    "xml": "<COOLING rid=\"#902\"><id>Cooling1kW</id><max_power>-1</max_power><part_to_air>0.6</part_to_air><unit>0</unit><central>.F.</central></COOLING>"
+   }
+  },
+  "VENTING": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "Venting<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "basic_air_change",
+     "kind": "number",
+     "default": "3",
+     "unit": "1/h",
+     "source": "VENTING.CPP:367"
+    },
+    {
+     "name": "temp_factor",
+     "kind": "number",
+     "default": "0.1",
+     "unit": "1/h per K^tp",
+     "source": "VENTING.CPP:369"
+    },
+    {
+     "name": "temp_power",
+     "kind": "number",
+     "default": "0.5",
+     "unit": "-",
+     "source": "VENTING.CPP:370"
+    },
+    {
+     "name": "wind_factor",
+     "kind": "number",
+     "default": "0.2",
+     "unit": "1/h per m/s",
+     "source": "VENTING.CPP:371"
+    },
+    {
+     "name": "max_air_change",
+     "kind": "number",
+     "default": "5",
+     "unit": "1/h",
+     "source": "VENTING.CPP:368"
+    },
+    {
+     "name": "natvent",
+     "kind": "int",
+     "default": "0",
+     "values": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ],
+     "meaning": "0 = no natural-ventilation model; 2..5 map to SingleSidedDifLevel/Cross/CombinedTwoLevel/Combined (SIMBUILD.CPP:212-232); combo labels not checked",
+     "source": "VENTING.CPP:373"
+    },
+    {
+     "name": "max_wind",
+     "kind": "number",
+     "default": "0",
+     "unit": "m/s",
+     "source": "VENTING.CPP:372"
+    },
+    {
+     "name": "has_venting_geometry",
+     "kind": "ref",
+     "default": "$",
+     "ref": "single",
+     "target": [
+      "VENTING_GEOMETRY"
+     ],
+     "source": "CMPCTL2.h constructor (Venting)"
+    },
+    {
+     "name": "sensor",
+     "kind": "ref",
+     "default": "$",
+     "ref": "single",
+     "target": [
+      "THERMAL_ZONE"
+     ],
+     "meaning": "$ = own zone",
+     "source": "CMPCTL2.h constructor (Venting); SIMZONE.CPP:429-433"
+    }
+   ],
+   "defaults_source": "DISMDL/VENTING.CPP:361-377 (CVentingPage::OnNew); refs from constructor",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:652",
+    "xml": "<VENTING rid=\"#690\"><id>Venting588</id><basic_air_change>3</basic_air_change><temp_factor>0.1</temp_factor><temp_power>0.5</temp_power><wind_factor>0.1</wind_factor><max_air_change>5</max_air_change><natvent>0</natvent><max_wind>0</max_wind><has_venting_geometry>$</has_venting_geometry><sensor>$</sensor></VENTING>"
+   }
+  },
+  "VENTING_CTRL": {
+   "fields": [
+    {
+     "name": "id",
+     "kind": "text",
+     "default": "VentingCtrl<n> (AutoId: prefix + model entity counter, Step/STEPP.CPP:117-124)",
+     "meaning": "Free text id; must be unique among objects of the tag only for GUI lists. Our tool may choose any unique text."
+    },
+    {
+     "name": "set_point",
+     "kind": "number",
+     "default": "23",
+     "unit": "degC operative",
+     "source": "VENTING.CPP:657"
+    },
+    {
+     "name": "factor",
+     "kind": "number",
+     "default": "1",
+     "unit": "-",
+     "source": "VENTING.CPP:656"
+    },
+    {
+     "name": "set_point_co2",
+     "kind": "number",
+     "default": "0 (page value carried over; 0 on a fresh dialog, VENTING.CPP:458)",
+     "unit": "ppm",
+     "meaning": ">0 = CO2-controlled venting",
+     "source": "VENTING.CPP:545"
+    }
+   ],
+   "defaults_source": "DISMDL/VENTING.CPP:649-662 (CVentingCtrlPage::OnNew)",
+   "example": {
+    "file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml:653",
+    "xml": "<VENTING_CTRL rid=\"#700\"><id>OfficeVenting</id><set_point>22.5</set_point><factor>1</factor><set_point_co2>0</set_point_co2></VENTING_CTRL>"
+   }
+  }
+ },
+ "unconfirmed": [
+  "Sign/direction of MOISTURE_LOAD evaporation heat on the water face (water->qx[no] = qsmoist, SIMREG.CPP:866): assumed heat taken from the water surface; not traced into SimFace.",
+  "Shah model: profile % not applied at all (only schedule on/off) -- read from code SIMREG.CPP:810-848, not verified by a run.",
+  "MIXING air_source = ROOM path (SimVirtualZone) semantics only read from SIMZONE.CPP:145-162; when to use it not verified.",
+  "With several MIXING systems from different sources in one zone, mx.Air() holds only the last source (SIMZONE.CPP:160/164/170) so temp_difference conditions use the last source's temperature -- code reading, not tested.",
+  "VENTING.natvent combo labels (values 0..5) not decoded; mapping only from SIMBUILD.CPP:212-232.",
+  "HEATING/COOLING unit and central defaults are the dialog checkbox state (0/.F. on a fresh dialog assumed; Testroom_8.26.12.1.bsimxml HEATING shows unit 0, central .F.).",
+  "VENTING_CTRL.set_point_co2 and MIXING_CTRL.has_profile on New keep the page's previous value; '0'/'$' assumes a fresh dialog.",
+  "Zone 'daylight' unit taken as lux from output naming (TS97STAT.CPP:93 DayIllum unitlux); dLightSun origin not traced.",
+  "WINREG_SYS: no TSBI5 use found by grep; conclusion 'ignored by simulation' not verified by a run."
+ ]
+}

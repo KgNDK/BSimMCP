@@ -172,10 +172,39 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
   - infiltration og udluftning: `basic_air_change` (h⁻¹)
   - varme: `max_power` (kW)
   - køling: `max_power` (kW, negativ)
-  - ventilation: `supply` (m³/s)
+  - ventilation: `supply` (m³/s). RAC-styring kræver også `min_supply_ratio`.
+  - fugt: `load` (kg/h)
+  - blanding: `air_flow` (m³/s) og `air_source` (en anden zone)
+  - gulvvarme: `destination` (konstruktion i zonen) og `layer`. Konstruktionen skal have
+    mindst 2 lag.
+  - varmepumpe: `nom_eff` og `nom_cop`. Systemet efterberegner varmepumpens varme og el ud fra
+    zonens varmebehov og laver selv projektets DESIGN_PARM.
+  - varme og køling skal også have `set_point` (°C)
+- Alle BSim-systemer kan laves. Alle de styringer, simuleringen accepterer, vælges med
+  `control`:
+
+  | System | Styringer |
+  |---|---|
+  | lys | `light`, `daylight` (kræver dagslysfaktorer `sf1` på zonens vinduer) |
+  | varme | `thermostat`, `floor` (varme i et lag af en konstruktion eller fra overfladen) |
+  | køling | `thermostat`, `fan_coil` |
+  | ventilation | `zone_temp`, `inlet`, `vav`, `vav2`, `moisture`, `night_cool`, `rac`, `nvvk` |
+  | solafskærmning | `shading`, `sensor`, `blind`, `glare` (blind/glare kræver referencepunkter fra BSim's dagslysberegning) |
+
+  Fejlbeskeden ved en forkert styring viser mulighederne med forklaring.
+- Felter på delobjekter gives som `"rolle/felt"`, fx `"has_output_fan/pressure_rise"` eller
+  `"cool_data/set_point"`. Et forkert felt giver en liste over de gyldige.
+- **Vinduessystemer** (`shading`, `shutter`) sættes på et vindue, fx `zone="S2"`. Med en zone
+  som `zone` sættes systemet på alle zonens udvendige vinduer. Simuleringen bruger dem kun på
+  vinduet.
+- **Vinduesåbning** findes ikke som eget system i simuleringen. Brug `venting` med `natvent`
+  1-5, og sæt vinduernes åbningsandel `a_frac` med `set_value`.
+- **Skift styring på et eksisterende system** med `set_control`, fx ventilation til
+  CO₂-styret VAV. Med `new_schedule=true` og en tid lægges en periode foran de andre, fx
+  natkøling eller natsænkning.
 - Brugstid er som standard man–fre 8–17 (`hours="9-17"`, `days="1-5"`). Varme, køling og
-  infiltration kører hele året. Sæt rumtypens brugstid med `hours`/`days` og evt. en dagprofil
-  med `profile`.
+  infiltration kører hele året, og natkøling kører kl. 22-07. Sæt rumtypens brugstid med
+  `hours`/`days` og evt. en dagprofil med `profile`.
 - Har zonen allerede et personsystem uden persontype (`people_type = $`), giver
   `add_system(kind="people")` det en persontype og ændrer ikke resten.
 - Svaret viser alle felter og standardværdier (`defaults_used`). Vis dem for brugeren.

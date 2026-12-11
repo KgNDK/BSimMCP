@@ -1,0 +1,303 @@
+{
+ "_about": "BSim VENTILATION_SYS and VENTING_SYS spec. Paths relative to C:/Development/BSim. Field order = _p[] in DISMDL/CMPCTL2.h; XML reader reads fields BY TAG NAME (Step/STEP.CPP:833 xrSTEPref uses XmlVal(o0,id)), '$' or anything not starting with '#' => NULL; a ref to an object of the wrong type raises RefError (MatchType allows subtypes). All numbers are C++ double unless kind=int/bool. 'default' = what the GUI writes for a NEW object (OnNew), else class constructor (0 / NULL / .F.).",
+ "general": {
+  "system_kind_source": "The simulation decides the system kind from the COMPONENT class, not from SYSTEM/system_type: System::OfType() returns has_component->OfType() (DISMDL/SYST.cpp:318-321; Venting::OfType=VentingSys CMPCTL2.h:547, Ventilation::OfType=VentilationSys CMPCTL2.h:919). Write system_type consistently anyway.",
+  "system_active": "SYSTEM/active is read as int (DISMDL/SYST.cpp:297); examples use 1. Inactive systems are skipped (TSBI5/SIMBUILD.CPP:757).",
+  "generic_build_checks": [
+   "Each SCHEDULE must have has_control, else 'Missing Control for System' (TSBI5/SIMBUILD.CPP:247-251)",
+   "A DAY_PROFILE control must be active somewhere, else 'DayProfile never active' (SIMBUILD.CPP:253-261)",
+   "Each SCHEDULE must have has_time_definition, else 'Missing TimeDefinition for System' (SIMBUILD.CPP:262-267)",
+   "TIME_DEFINITION must be active somewhere, else 'TimeDefinition never active' (SIMBUILD.CPP:268-275)",
+   "At least one SCHEDULE, else 'Missing Schedule for System' (SIMBUILD.CPP:279-283)",
+   "The control type is NOT validated against the system type at build time: an unrecognised control type falls through 'default: break' in SimZone::SetupVentilation (TSBI5/SIMREG.CPP:1331-1332) and SIMZONE.CPP:2929-2952. It is silently ignored, so only write the listed control types."
+  ]
+ },
+ "systems": [
+  {
+   "system_type": ".VENTILATION_SYS.",
+   "component": "VENTILATION",
+   "sub_objects": ["FAN (has_input_fan)", "FAN (has_output_fan)", "RECOVERING_UNIT (has_recovery_unit)"],
+   "owner": ["THERMAL_ZONE/has_service"],
+   "gui_controls_offered": "DISMDL/VENTILAT.CPP:3224-3238 adds exactly the pages INLET_CTRL, ZONE_TEMP_CTRL, MOISTURE_CTRL, VAV_CTRL, VAV2_CTRL, NVVK_CTRL, NIGHT_COOL_CTRL, RAC_CTRL",
+   "controls": [
+    {"tag": "ZONE_TEMP_CTRL", "meaning": "Constant flow (part_of_nom_flow x fan supply). Inlet air is held between min_air_temp and max_air_temp. If the zone's operative temp is below heating_set_point, the inlet air is reheated (ReHeating). If it is above cooling_set_point, the inlet air is recooled (ReCooling). With inlet_zone set to another zone, this zone gets that 'master' zone's conditioned inlet air and its own reheat/recool is skipped.", "source": "TSBI5/SIMREG.CPP:1255-1271; TSBI5/SIMVENT.CPP:510-645"},
+    {"tag": "INLET_CTRL", "meaning": "Constant flow (part_of_nom_flow). The inlet temperature setpoint is a piecewise-linear curve of outdoor temp through (te1,tinl1),(te2,tinl2), extrapolated with slope_before1/slope_after2. There is no room feedback.", "source": "TSBI5/SIMREG.CPP:1273-1275; TSBI5/SIMVENT.CPP:647-677"},
+    {"tag": "VAV_CTRL", "meaning": "Variable air volume. Base flow is the nominal fan supply, and the inlet is kept between min_inlet_air_temp and max_inlet_air_temp. Heating raises the inlet temp toward max_inlet_air_temp when operative temp < air_set_point. Cooling first raises the flow up to max_factor x nominal, then lowers the inlet temp to min_inlet_air_temp, when operative temp > cooling_set_point. If co2_set_point > 0.01, the flow also rises to hold the CO2 level (the zone is then regulated every step).", "source": "TSBI5/SIMREG.CPP:1277-1290; TSBI5/SIMVENT.CPP:679-838"},
+    {"tag": "VAV2_CTRL", "meaning": "VAV_CTRL plus an outdoor-compensated inlet temp curve (te1/tinl1/te2/tinl2/slopes, as in INLET_CTRL) for the base inlet temperature. Heating and cooling are combined in VAV2Combined.", "source": "TSBI5/SIMREG.CPP:1292-1305; TSBI5/SIMVENT.CPP:840-1003"},
+    {"tag": "MOISTURE_CTRL", "meaning": "Constant flow (part_of_nom_flow). Keeps zone RH between humidify_set_point and dehumidify_set_point (%) by dehumidifying on the cooling coil and humidifying, with reheat to reheating_set_point and the inlet temp >= min_inlet_temp.", "source": "TSBI5/SIMREG.CPP:1307-1312; TSBI5/SIMZONE.CPP:2940-2942 (dehum=1); TSBI5/SIMVENT.CPP:1005-1160"},
+    {"tag": "NIGHT_COOL_CTRL", "meaning": "Night/free cooling with hysteresis. It starts when T_sensor > top_set_point+top_setp_dif and T_sensor - T_inlet > top_te_dif, and keeps running while T_sensor > top_set_point. Flow = part_of_nom_flow. The inlet is conditioned to min_inlet_air_temp/inlet_air_hum using only the plant parts in the vent_components bitmask. Otherwise the plant is off (flow 0).", "source": "TSBI5/SIMREG.CPP:1314-1317; TSBI5/SIMVENT.CPP:1165-1193"},
+    {"tag": "RAC_CTRL", "meaning": "Return-air (recirculation) control. The supply ratio runs from min_supply_ratio to 1 of nominal and the return/recirculation ratio from min_return_ratio to max_return_ratio. CO2 above setp_co2 forces the minimum return ratio. RH is held between setp_hum and setp_dehum (%), and the inlet temp lies between min_inlet_temp and max_inlet_temp toward setp_temp.", "source": "TSBI5/SIMREG.CPP:1319-1324; TSBI5/SIMZONE.CPP:2943-2946 (dehum=2); TSBI5/SIMVENT.CPP:1198-1330"},
+    {"tag": "NVVK_CTRL", "meaning": "VAV with a water coil. Flow goes from nominal (min) up to vav_max x nominal as room air rises above setp. The inlet is >= min_inlet_temp, dt is the maximum room-inlet temperature difference, and the coil water temperature runs from VENTILATION.surface_temp to max_water_temp.", "source": "TSBI5/SIMREG.CPP:1326-1330; TSBI5/SIMVENT.CPP:1725-1806"}
+   ],
+   "not_ventilation_controls": {
+    "TEMP_CTRL": "SHUTTER_SYS control (Shutter window system). TempCtrl is cast in SimWindoor::ActivateShutter (TSBI5/SIMWIN.CPP:663), and its dialog is DISMDL/WINSYST.CPP:462.",
+    "SENSOR_CTRL": "SHADING_SYS control (TSBI5/SIMWIN.CPP:625 ActivateSensor).",
+    "ROOM_TEMP": "Not a control. It is referenced from ROOM/has_temp (DISMDL/SPAC2.h:241; fields id, represented_by_cell, max_temp, max_humidity, max_at_date, min_temp, min_humidity at SPAC2.h:190); registered in DISMDL/SPAC2.cpp:1559.",
+    "CURVE_POINT": "Not a control. It is a material curve point (moisture sorption and PCM curves, DISMDL/COMP2.h:657, 805; registered at DISMDL/COMP2.cpp:960).",
+    "DESIGN_PARM": "Not a control. It is the project design parameters, DIS_PROJECT/has_design_parm (DISMDL/DIS2.h:74; DISMDL/DIS2.cpp:422)."
+   },
+   "build_checks": [
+    "generic checks (see general.generic_build_checks)",
+    "air_source must be $ (outdoor air) or a THERMAL_ZONE, else 'Missing AirSource' (TSBI5/SIMZONE.CPP:33-46 FindAirsource, 499-505). The referenced zone must also be simulated: it dereferences theSimZone without a check.",
+    "central_cool=.T. adds |max_cooling_power| to the building's central cooling demand and sets the building surface temp to min(surface_temp) (SIMZONE.CPP:509-516). central_heat=.T. does the same for heating (518-523). Both only matter with the PackCalc central heat pump/cooling.",
+    "NIGHT_COOL_CTRL: the sensor must resolve, else 'Missing Sensor' (SIMZONE.CPP:526-538 via FindAirsourceTemp SIMZONE.CPP:48-121)",
+    "ZONE_TEMP_CTRL: a non-$ inlet_zone must be a simulated zone (theSimZone), else 'Missing Sensor' (SIMZONE.CPP:540-553)",
+    "If has_component is NULL the system is silently skipped in InitZoneSystems (SIMZONE.CPP:497 'if (!v0) continue;'). There is no error, but SetupVentilation would dereference it, so a component is effectively mandatory."
+   ],
+   "notes": "Flow: airvol_in = input_fan.supply * vfrac and airvol_ex = output_fan.supply * vfrac (SIMREG.CPP:1335-1338). A missing fan gives 0 flow on that side, so there is no ventilation without has_input_fan. Fan heat: q = supply/1000*pressure_rise/efficiency (kW), and part_to_air of it heats the air stream (SIMVENT.CPP:131-163). The heating coil is capped by max_heating_power in kW (SIMVENT.CPP:213-241). The cooling coil needs max_cooling_power < 0 in kW, otherwise it is off (SIMVENT.CPP:243-260 'if (cc_pow >= 0.0) return'). The humidifier is capped by max_humidifier_output in kg/h (SIMVENT.CPP:398-423). The GUI only creates FAN/RECOVERING_UNIT objects when at least one of their fields is non-zero (VENTILAT.CPP:132-150, 199-251). Sub-objects are written with an empty <id></id> (all examples), and each VENTILATION owns its own FAN/RECOVERING_UNIT (OnCopy deep-copies them, VENTILAT.CPP:441-490)."
+  },
+  {
+   "system_type": ".VENTING_SYS.",
+   "component": "VENTING",
+   "sub_objects": ["VENTING_GEOMETRY (has_venting_geometry, optional; GUI helper only, see notes)"],
+   "owner": ["THERMAL_ZONE/has_service"],
+   "gui_controls_offered": "DISMDL/VENTING.CPP:751-753 adds only VENTING_CTRL",
+   "controls": [
+    {"tag": "VENTING_CTRL", "meaning": "Opens windows (venting) when the sensor zone's operative temp > set_point and > outdoor temp, and regulates the airflow down to just hold set_point. factor scales the air change. set_point_co2 > 0 adds CO2-driven venting (RegVntPpm, or the CO2 branch in RegNatVnt).", "source": "TSBI5/SIMREG.CPP:897-925 (SetupVnt), 927-956 (RegVntPpm), 958-1035 (RegVnt), TSBI5/NatVent.cpp:591-701 (RegNatVnt), TSBI5/MzmVent.cpp:360-403 (RegMzmVnt, multizone)"}
+   ],
+   "variants": {
+    "empirical (natvent=0, or natvent=1 with zone geometry giving NoVent)": "RegVnt (SIMREG.CPP:958-1035) gives ar = (basic_air_change + wind_factor*wind_speed - other_venting) + temp_factor*(Ti-Te)^temp_power. ar is then multiplied by factor and capped at max_air_change (the cap is NOT multiplied by factor). It is reduced iteratively to hit set_point. max_wind is NOT used.",
+    "natural ventilation (natvent 1..5)": "RegNatVnt (NatVent.cpp:591-701) computes the flow physically from the zone's external openings (WINDOOR open_area = area*a_frac, where a_frac defaults to 0 and gives no opening, TSBI5/SIMWIN.CPP:185 and DISMDL/ENCL.cpp:710; HOLE = NetArea, always open, SIMWIN.CPP:316). It uses built-in wind pressure coefficient tables selected by the enclosing element's 'exposure' (NatVent.cpp:103-125; SIMBUILD.CPP:1012). Venting is off when max_wind > 0.001 and wind >= max_wind (NatVent.cpp:609). The flow is capped at max_air_change*factor (NatVent.cpp:625-636). basic_air_change, temp_factor, temp_power and wind_factor are NOT used. The temp condition uses the sensor zone's Top > set_point and own air T > outdoor T (NatVent.cpp:614-620).",
+    "multizone": "If the zone is part of a multizone network (mzm), RegMzmVnt takes the window flows from the multizone solver (MzmVent.cpp:360-400); otherwise it falls back to RegNatVnt."
+   },
+   "build_checks": [
+    "generic checks (see general.generic_build_checks)",
+    "natvent != 0: weather data must contain wind speed, else 'Natural Ventilation: Weather data has no wind speed' (TSBI5/SIMBUILD.CPP:217-224)",
+    "natvent=1: the type is detected from the zone geometry by ThermalZone::NatVentCond (DISMDL/SPAC2.cpp:1336-...). natvent 2..5 force the type (SIMBUILD.CPP:225-232). The build log prints '#NatVent: <type>' (SIMBUILD.CPP:766-771).",
+    "sensor: a non-THERMAL_ZONE or $ resolves to the own zone (TSBI5/SIMZONE.CPP:428-434; SIMREG.CPP:971-974)"
+   ],
+   "notes": "VENTING_GEOMETRY is NOT read by the simulation. It is used only by the GUI 'TmpFactor' button, which computes temp_factor = HasB(temp_power, zone volume) (DISMDL/VENTING.CPP:418-440; DISMDL/CMPCTL2.cpp:320-333), and by the old tsbi3 export (TSBI5/EXPTS3.CPP:660-665). PRESSURE_COEFF and CP_REF are NOT part of venting/natvent. They are wind pressure coefficients for ventilated air gaps in moisture-simulated constructions (TSBI5/Moist.cpp:69, 123-160; CP_REF fields id, top, has_pressure_coeff, belong_to at DISMDL/ENCL.h:599; PRESSURE_COEFF fields id, cp_north, cp_east, cp_south, cp_west at ENCL.h:634). Natvent uses hard-coded Cp tables (TSBI5/NatVent.cpp:19-125)."
+  }
+ ],
+ "objects": {
+  "VENTILATION": {
+   "registration": "DISMDL/CMPCTL2.cpp:1780 (subtype of COMPONENT)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Ventilation<n> (AutoId)", "source": "VENTILAT.CPP:418"},
+    {"name": "max_heating_power", "kind": "number", "unit": "kW", "default": "2", "meaning": "Heating coil capacity (cap on q[hc])", "source": "CMPCTL2.cpp:483; SIMVENT.CPP:213-241; VENTILAT.CPP:431; DisMdl.rc 'Max Power (kW)'"},
+    {"name": "max_cooling_power", "kind": "number", "unit": "kW (negative)", "default": "0", "meaning": "Cooling coil capacity. It must be < 0 for the coil to work (dialog DDV max 0).", "source": "CMPCTL2.cpp:484; SIMVENT.CPP:243-260; VENTILAT.CPP:82,432"},
+    {"name": "surface_temp", "kind": "number", "unit": "degC", "default": "5", "meaning": "Cooling coil surface temperature (dehumidification limit). It is also the minimum water temp for NVVK_CTRL (10 if absent).", "source": "CMPCTL2.cpp:485; VENTILAT.CPP:433; SIMVENT.CPP:1736"},
+    {"name": "max_humidifier_output", "kind": "number", "unit": "kg/h", "default": "0", "meaning": "Humidifier capacity, 0 = no humidifier", "source": "CMPCTL2.cpp:486; SIMVENT.CPP:398-423; VENTILAT.CPP:434"},
+    {"name": "central_cool", "kind": "bool", "values": [".T.", ".F."], "default": ".F.", "meaning": "Cooling coil served by the central cooling plant (PackCalc)", "source": "CMPCTL2.cpp:487; SIMZONE.CPP:509-516; SIMVENT.CPP:250-256"},
+    {"name": "central_heat", "kind": "bool", "values": [".T.", ".F."], "default": ".F.", "meaning": "Heating coil served by the central heat pump (PackCalc)", "source": "CMPCTL2.cpp:488; SIMZONE.CPP:518-523; SIMVENT.CPP:219-226"},
+    {"name": "has_input_fan", "kind": "ref", "ref": "single", "target": ["FAN"], "default": "#<new FAN>", "meaning": "Supply fan. Its supply sets the nominal supply flow; $ = no supply air.", "source": "CMPCTL2.cpp:489; SIMREG.CPP:1335"},
+    {"name": "has_output_fan", "kind": "ref", "ref": "single", "target": ["FAN"], "default": "#<new FAN>", "meaning": "Exhaust fan. $ = no exhaust (no fan heat on the exhaust; heat recovery uses exhaust temp).", "source": "CMPCTL2.cpp:490; SIMREG.CPP:1336"},
+    {"name": "has_recovery_unit", "kind": "ref", "ref": "single", "target": ["RECOVERING_UNIT"], "default": "#<new RECOVERING_UNIT>", "meaning": "Heat recovery; $ = none", "source": "CMPCTL2.cpp:491; SIMVENT.CPP:165-211"},
+    {"name": "air_source", "kind": "ref", "ref": "single", "target": ["THERMAL_ZONE"], "default": "$", "meaning": "Where the supply air comes from: $ = outdoor air; a zone = that zone's air", "source": "CMPCTL2.cpp:492; SIMZONE.CPP:33-46, 499-507; VENTILAT.CPP:295,352-356"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:413-439 (CVentilationPage::OnNew). PutData creates the FAN/RECOVERING_UNIT objects because their fields are non-zero (VENTILAT.CPP:187-252).",
+   "example": {"file": "C:/Development/BSim/Tests/Models/TestroomVentilation/TestroomVentilation.disxml", "xml": "<VENTILATION rid=\"#902\"><id>Ventilation50ls</id><max_heating_power>0</max_heating_power><max_cooling_power>0</max_cooling_power><surface_temp>5</surface_temp><max_humidifier_output>0</max_humidifier_output><central_cool>.F.</central_cool><central_heat>.F.</central_heat><has_input_fan>#906</has_input_fan><has_output_fan>#907</has_output_fan><has_recovery_unit>#908</has_recovery_unit><air_source>$</air_source></VENTILATION>", "system": "<SYSTEM rid=\"#901\"><id>Ventilation</id><active>1</active><has_component>#902</has_component><has_schedule>#903</has_schedule><system_type>.VENTILATION_SYS.</system_type></SYSTEM>", "schedule": "<SCHEDULE rid=\"#903\"><id></id><has_control>#904</has_control><has_time_definition>#905</has_time_definition></SCHEDULE>", "time_definition": "<TIME_DEFINITION rid=\"#905\"><id>Daytime</id><hour>8-17</hour><day>1-7</day><week>1-53</week><month>1-12</month><tariff_class>0</tariff_class><protect>0</protect></TIME_DEFINITION>", "zone": "<THERMAL_ZONE rid=\"#5\">...<has_service>#901</has_service></THERMAL_ZONE>"}
+  },
+  "FAN": {
+   "registration": "DISMDL/CMPCTL2.cpp:1781 (no supertype)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "", "meaning": "The GUI never sets it, so it is written as <id></id>"},
+    {"name": "supply", "kind": "number", "unit": "m3/s", "default": "input 0.05 / output 0.05", "meaning": "Nominal air flow (dialog 'Supply (m3/s)' / 'Return (m3/s)')", "source": "CMPCTL2.cpp:519; SIMREG.CPP:1335-1336; VENTILAT.CPP:419,423"},
+    {"name": "pressure_rise", "kind": "number", "unit": "Pa", "default": "input 900 / output 600", "meaning": "Fan pressure rise; power = supply/1000*pressure_rise/efficiency (kW)", "source": "CMPCTL2.cpp:520; SIMVENT.CPP:141,154; VENTILAT.CPP:420,424"},
+    {"name": "efficiency", "kind": "number", "unit": "-", "default": "input 0.7 / output 0.75", "meaning": "Total fan efficiency (<=0 is treated as 1)", "source": "CMPCTL2.cpp:521; SIMVENT.CPP:140,153; VENTILAT.CPP:421,425"},
+    {"name": "part_to_air", "kind": "number", "unit": "-", "default": "input 0.5 / output 0.5", "meaning": "Fraction of fan power that heats the air stream", "source": "CMPCTL2.cpp:522; SIMVENT.CPP:142,155; VENTILAT.CPP:422,426"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:419-426 (CVentilationPage::OnNew m_in_*/m_out_*)",
+   "example": {"file": "C:/Development/BSim/Tests/Models/TestroomVentilation/TestroomVentilation.disxml", "xml": "<FAN rid=\"#906\"><id></id><supply>0.05</supply><pressure_rise>900</pressure_rise><efficiency>0.7</efficiency><part_to_air>0.5</part_to_air></FAN>"}
+  },
+  "RECOVERING_UNIT": {
+   "registration": "DISMDL/CMPCTL2.cpp:1782 (no supertype)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": ""},
+    {"name": "max_heat", "kind": "number", "unit": "-", "default": "0.6", "meaning": "Maximum heat recovery temperature efficiency", "source": "CMPCTL2.cpp:543; SIMVENT.CPP:178-180; VENTILAT.CPP:427"},
+    {"name": "min_heat", "kind": "number", "unit": "-", "default": "0", "meaning": "Minimum heat recovery efficiency (forced recovery; also used in ZONE_TEMP_CTRL, SIMVENT.CPP:555-560)", "source": "CMPCTL2.cpp:544; SIMVENT.CPP:179; VENTILAT.CPP:428"},
+    {"name": "max_cool", "kind": "number", "unit": "-", "default": "0", "meaning": "Maximum cooling recovery efficiency (0 = no cold recovery)", "source": "CMPCTL2.cpp:545; SIMVENT.CPP:182-186; VENTILAT.CPP:429"},
+    {"name": "max_effectiveness", "kind": "number", "unit": "-", "default": "0.6", "meaning": "Maximum moisture recovery ('Max Moist Rec'). Moisture recovered = frc*dx*max_effectiveness/max_heat.", "source": "CMPCTL2.cpp:546; SIMVENT.CPP:197-208; VENTILAT.CPP:430"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:427-430 (CVentilationPage::OnNew)",
+   "example": {"file": "C:/Development/BSim/Tests/Models/TestroomVentilation/TestroomVentilation.disxml", "xml": "<RECOVERING_UNIT rid=\"#908\"><id></id><max_heat>0.6</max_heat><min_heat>0</min_heat><max_cool>0</max_cool><max_effectiveness>0</max_effectiveness></RECOVERING_UNIT>"}
+  },
+  "ZONE_TEMP_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1784 (subtype of CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "ZoneTempCtrl<n>"},
+    {"name": "part_of_nom_flow", "kind": "number", "unit": "-", "default": "1", "meaning": "Flow as a fraction of the nominal fan supply", "source": "CMPCTL2.cpp:599; SIMREG.CPP:1259"},
+    {"name": "min_air_temp", "kind": "number", "unit": "degC", "default": "17", "meaning": "Minimum inlet temperature ('Min Inlet Temp')", "source": "CMPCTL2.cpp:600; SIMVENT.CPP:535-541, 590"},
+    {"name": "max_air_temp", "kind": "number", "unit": "degC", "default": "40", "meaning": "Maximum inlet temperature ('Max Inlet temp')", "source": "CMPCTL2.cpp:601; SIMVENT.CPP:544-551, 590"},
+    {"name": "heating_set_point", "kind": "number", "unit": "degC (operative)", "default": "22", "meaning": "Reheats the inlet when zone Top is below this", "source": "CMPCTL2.cpp:602; SIMREG.CPP:1262; SIMVENT.CPP:576-594"},
+    {"name": "cooling_set_point", "kind": "number", "unit": "degC (operative)", "default": "25", "meaning": "Recools the inlet when zone Top is above this (dialog warns if it is below heating_set_point)", "source": "CMPCTL2.cpp:603; SIMREG.CPP:1265; SIMVENT.CPP:610-634"},
+    {"name": "inlet_air_hum", "kind": "number", "unit": "kg/kg", "default": "0.007", "meaning": "Inlet absolute humidity setpoint (used by humidifier/dehumidification)", "source": "CMPCTL2.cpp:604; SIMVENT.CPP:539,577"},
+    {"name": "inlet_zone", "kind": "ref", "ref": "single", "target": ["THERMAL_ZONE"], "default": "$", "meaning": "'Master Zone'. $ = this zone controls itself. Another zone = copy that zone's conditioned inlet air (scaled by its VAV factor if > 1), and this zone's own temp fields are ignored (the dialog disables them). It must be a simulated zone.", "source": "CMPCTL2.cpp:605; SIMREG.CPP:1260-1261; SIMVENT.CPP:516-532; SIMZONE.CPP:540-553; VENTILAT.CPP:1108-1124"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:1200-1217 (CZoneTempCtrlPage::OnNew)",
+   "example": {"file": "C:/Development/BSim/Tests/Models/TestroomVentilation/TestroomVentilation.disxml", "xml": "<ZONE_TEMP_CTRL rid=\"#904\"><id>ConstantFlow</id><part_of_nom_flow>1</part_of_nom_flow><min_air_temp>17</min_air_temp><max_air_temp>40</max_air_temp><heating_set_point>22</heating_set_point><cooling_set_point>25</cooling_set_point><inlet_air_hum>0.007</inlet_air_hum><inlet_zone>$</inlet_zone></ZONE_TEMP_CTRL>", "schedule": "<SCHEDULE rid=\"#903\"><id></id><has_control>#904</has_control><has_time_definition>#905</has_time_definition></SCHEDULE>", "system": "<SYSTEM rid=\"#901\"><id>Ventilation</id><active>1</active><has_component>#902</has_component><has_schedule>#903</has_schedule><system_type>.VENTILATION_SYS.</system_type></SYSTEM>"}
+  },
+  "INLET_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1783 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "InletCtrl<n>"},
+    {"name": "part_of_nom_flow", "kind": "number", "unit": "-", "default": "1", "source": "SIMVENT.CPP:661"},
+    {"name": "te1", "kind": "number", "unit": "degC", "default": "-12", "meaning": "Outdoor temp of curve point 1", "source": "SIMVENT.CPP:653-658"},
+    {"name": "tinl1", "kind": "number", "unit": "degC", "default": "26", "meaning": "Inlet temp at te1"},
+    {"name": "te2", "kind": "number", "unit": "degC", "default": "8", "meaning": "Outdoor temp of curve point 2"},
+    {"name": "tinl2", "kind": "number", "unit": "degC", "default": "22", "meaning": "Inlet temp at te2"},
+    {"name": "slope_before1", "kind": "number", "unit": "K/K", "default": "0", "meaning": "t_set = tinl1 + slope_before1*(te1-tu) for tu<=te1"},
+    {"name": "slope_after2", "kind": "number", "unit": "K/K", "default": "0", "meaning": "t_set = tinl2 + slope_after2*(tu-te2) for tu>=te2"},
+    {"name": "inlet_air_hum", "kind": "number", "unit": "kg/kg", "default": "0.07", "meaning": "Inlet humidity setpoint. The GUI default 0.07 is probably a typo for 0.007; use 0.007.", "source": "SIMVENT.CPP:660; VENTILAT.CPP:860"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:846-866 (CInletCtrlPage::OnNew)",
+   "example": null
+  },
+  "MOISTURE_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1785 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "MoistureCtrl<n>"},
+    {"name": "part_of_nom_flow", "kind": "number", "unit": "-", "default": "1", "source": "SIMREG.CPP:1310"},
+    {"name": "min_inlet_temp", "kind": "number", "unit": "degC", "default": "12", "source": "SIMVENT.CPP:1039-1040,1124,1138"},
+    {"name": "reheating_set_point", "kind": "number", "unit": "degC", "default": "21", "meaning": "Room temp setpoint for reheating after dehumidification", "source": "SIMVENT.CPP:1016"},
+    {"name": "dehumidify_set_point", "kind": "number", "unit": "% RH", "default": "60", "meaning": "Dehumidify above this RH", "source": "SIMVENT.CPP:1031-1054"},
+    {"name": "humidify_set_point", "kind": "number", "unit": "% RH", "default": "30", "meaning": "Humidify below this RH", "source": "SIMVENT.CPP:1031-1032,1142"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:1472-1488 (CMoistureCtrlPage::OnNew)",
+   "example": null
+  },
+  "VAV_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1786 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "VAVCtrl<n>"},
+    {"name": "max_factor", "kind": "number", "unit": "-", "default": "3", "meaning": "Maximum flow = max_factor x nominal supply", "source": "SIMVENT.CPP:748,789"},
+    {"name": "min_inlet_air_temp", "kind": "number", "unit": "degC", "default": "16", "source": "SIMVENT.CPP:694-701,729,824"},
+    {"name": "air_set_point", "kind": "number", "unit": "degC (operative)", "default": "20", "meaning": "Heating setpoint ('Setp Indoor Air')", "source": "SIMREG.CPP:1281; SIMVENT.CPP:715-721"},
+    {"name": "cooling_set_point", "kind": "number", "unit": "degC (operative)", "default": "24", "source": "SIMREG.CPP:1284; SIMVENT.CPP:778-819"},
+    {"name": "inlet_air_hum", "kind": "number", "unit": "kg/kg", "default": "0.07", "meaning": "The GUI default 0.07 is probably a typo for 0.007", "source": "VENTILAT.CPP:1764"},
+    {"name": "max_inlet_air_temp", "kind": "number", "unit": "degC", "default": "50", "meaning": "0 is treated as 50 (MaxInletTemp(), CMPCTL2.h VavCtrl; CMPCTL2.cpp:679)", "source": "SIMVENT.CPP:694,703,720"},
+    {"name": "co2_set_point", "kind": "number", "unit": "ppm", "default": "0", "meaning": "If > 0.01, the flow rises (up to max_factor) to hold CO2; 0 = off", "source": "SIMREG.CPP:1287-1288; SIMVENT.CPP:750-770"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:1750-1768 (CVAVCtrlPage::OnNew)",
+   "example": null
+  },
+  "VAV2_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1787 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "VAV2Ctrl<n>"},
+    {"name": "max_factor", "kind": "number", "unit": "-", "default": "3"},
+    {"name": "te1", "kind": "number", "unit": "degC", "default": "-12", "source": "SIMVENT.CPP:854-861"},
+    {"name": "tinl1", "kind": "number", "unit": "degC", "default": "26"},
+    {"name": "te2", "kind": "number", "unit": "degC", "default": "8"},
+    {"name": "tinl2", "kind": "number", "unit": "degC", "default": "22"},
+    {"name": "slope_before1", "kind": "number", "unit": "K/K", "default": "0"},
+    {"name": "slope_after2", "kind": "number", "unit": "K/K", "default": "0"},
+    {"name": "min_inlet_air_temp", "kind": "number", "unit": "degC", "default": "16", "source": "SIMVENT.CPP:981-982"},
+    {"name": "air_set_point", "kind": "number", "unit": "degC", "default": "20", "source": "SIMREG.CPP:1296"},
+    {"name": "cooling_set_point", "kind": "number", "unit": "degC", "default": "24", "source": "SIMREG.CPP:1299; SIMVENT.CPP:934-976"},
+    {"name": "inlet_air_hum", "kind": "number", "unit": "kg/kg", "default": "0.07", "meaning": "The GUI default 0.07 is probably a typo for 0.007"},
+    {"name": "max_inlet_air_temp", "kind": "number", "unit": "degC", "default": "50", "meaning": "0 is treated as 50 (CMPCTL2.cpp:726)"},
+    {"name": "co2_set_point", "kind": "number", "unit": "ppm", "default": "0", "source": "SIMVENT.CPP:898-918"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:2070-2094 (CVAV2CtrlPage::OnNew)",
+   "example": null
+  },
+  "NIGHT_COOL_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1788 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "NightCoolCtrl<n>"},
+    {"name": "part_of_nom_flow", "kind": "number", "unit": "-", "default": "1", "source": "SIMVENT.CPP:1181"},
+    {"name": "top_set_point", "kind": "number", "unit": "degC", "default": "21", "meaning": "Keeps running while T_sensor > this ('Setp Top')", "source": "SIMVENT.CPP:1176-1177"},
+    {"name": "top_te_dif", "kind": "number", "unit": "K", "default": "3", "meaning": "Start requires T_sensor - T_inlet_source > this ('Top - Te >')", "source": "SIMVENT.CPP:1177"},
+    {"name": "top_setp_dif", "kind": "number", "unit": "K", "default": "3", "meaning": "Start requires T_sensor > top_set_point + this ('Top - Setp >')", "source": "SIMVENT.CPP:1177"},
+    {"name": "min_inlet_air_temp", "kind": "number", "unit": "degC", "default": "14", "source": "SIMVENT.CPP:1186"},
+    {"name": "inlet_air_hum", "kind": "number", "unit": "kg/kg", "default": "0.07", "meaning": "The GUI default 0.07 is probably a typo for 0.007", "source": "SIMVENT.CPP:1186"},
+    {"name": "vent_components", "kind": "int", "values": ["bitmask: 1=REC (recovery), 2=HC (heating coil), 4=CC (cooling coil), 8=HF (humidifier), 16=FAN (fan heat); 0..31"], "default": "31", "meaning": "Plant parts active during night cooling", "source": "SIMVENT.H:65; SIMVENT.CPP:1186; VENTILAT.CPP:2271-2274, 2486-2487; resource.h:299-303 (checkbox order REC,HC,CC,HF,FAN)"},
+    {"name": "sensor", "kind": "ref", "ref": "single", "target": ["THERMAL_ZONE"], "default": "$", "meaning": "Sensor zone. $ = own zone ('(Current)'); the zone's operative temp is used.", "source": "CMPCTL2.cpp:740; SIMZONE.CPP:48-52,120, 529-538; VENTILAT.CPP:2350-2370"},
+    {"name": "sensor_const", "kind": "ref", "ref": "single", "target": ["CONSTRUCTION (and subtypes WALL/FLOOR/CEILING/WINDOOR)"], "default": "$", "meaning": "If set (and sensor set), it uses the temperature in the middle of the construction's first or last solid layer, as seen from the sensor zone. It must bound the sensor zone, else 'Missing Sensor'. It is ignored when sensor is $.", "source": "CMPCTL2.cpp:741; SIMZONE.CPP:48-118; VENTILAT.CPP:2280-2320"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:2473-2492 (CNightCoolCtrlPage::OnNew)",
+   "example": null
+  },
+  "RAC_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1798 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "RacCtrl<n> (OnNew numbers it with AutoId(VAV_CTRL,...), a GUI quirk)"},
+    {"name": "min_supply_ratio", "kind": "number", "unit": "-", "default": "0", "meaning": "Minimum supply flow fraction of nominal (also the base vfrac)", "source": "SIMREG.CPP:1322; SIMVENT.CPP:1262-1300"},
+    {"name": "min_return_ratio", "kind": "number", "unit": "-", "default": "0", "meaning": "Minimum recirculation fraction (forced when CO2 > setp_co2)", "source": "SIMVENT.CPP:1262,1297"},
+    {"name": "max_return_ratio", "kind": "number", "unit": "-", "default": "1", "meaning": "Maximum recirculation fraction", "source": "SIMVENT.CPP:1216,1262"},
+    {"name": "setp_co2", "kind": "number", "unit": "ppm", "default": "400", "source": "SIMVENT.CPP:1295"},
+    {"name": "setp_hum", "kind": "number", "unit": "% RH", "default": "30", "source": "SIMVENT.CPP:1213,1256"},
+    {"name": "setp_dehum", "kind": "number", "unit": "% RH", "default": "70", "source": "SIMVENT.CPP:1211,1254"},
+    {"name": "min_inlet_temp", "kind": "number", "unit": "degC", "default": "17", "source": "SIMVENT.CPP:1250,1279"},
+    {"name": "max_inlet_temp", "kind": "number", "unit": "degC", "default": "30", "source": "SIMVENT.CPP:1250,1279"},
+    {"name": "setp_temp", "kind": "number", "unit": "degC", "default": "20", "meaning": "Room temperature setpoint", "source": "SIMVENT.CPP:1208,1249"},
+    {"name": "tropical", "kind": "int", "values": ["0", "1"], "default": "0", "meaning": "Unused: the simulation call is commented out (SIMVENT.CPP:1242-1243) and the checkbox is NOT WS_VISIBLE", "source": "CMPCTL2.cpp:1066"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:2770-2790 (CRACCtrlPage::OnNew); tropical from the page constructor m_tropical(FALSE) VENTILAT.CPP:2544",
+   "example": null
+  },
+  "NVVK_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1807 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "NvvkCtrl<n>"},
+    {"name": "vav_max", "kind": "number", "unit": "-", "default": "12", "meaning": "Maximum flow = vav_max x nominal supply", "source": "SIMVENT.CPP:1739"},
+    {"name": "min_inlet_temp", "kind": "number", "unit": "degC", "default": "19", "source": "SIMVENT.CPP:1742,1768-1787"},
+    {"name": "dt", "kind": "number", "unit": "K", "default": "50", "meaning": "Maximum temperature difference room - inlet ('Temp diff.')", "source": "SIMVENT.CPP:1744,1769"},
+    {"name": "setp", "kind": "number", "unit": "degC", "default": "21", "meaning": "Room air setpoint ('Setp Indoor Air'); cooling mode above it", "source": "SIMVENT.CPP:1735,1748-1752"},
+    {"name": "max_water_temp", "kind": "number", "unit": "degC", "default": "70", "meaning": "Cap on the coil water temperature", "source": "SIMVENT.CPP:1794"}
+   ],
+   "defaults_source": "DISMDL/VENTILAT.CPP:3057-3073 (CNvvkCtrlPage::OnBnClickedNew)",
+   "example": null
+  },
+  "VENTING": {
+   "registration": "DISMDL/CMPCTL2.cpp:1772 (COMPONENT)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Venting<n>"},
+    {"name": "basic_air_change", "kind": "number", "unit": "1/h", "default": "3", "meaning": "Basic air change when venting (empirical mode only)", "source": "CMPCTL2.cpp:262; SIMREG.CPP:983; VENTING.CPP:366"},
+    {"name": "temp_factor", "kind": "number", "unit": "1/h/K^temp_power", "default": "0.1", "meaning": "Thermal buoyancy term temp_factor*(Ti-Te)^temp_power (empirical mode)", "source": "SIMREG.CPP:995-996; VENTING.CPP:368"},
+    {"name": "temp_power", "kind": "number", "unit": "-", "default": "0.5", "source": "SIMREG.CPP:996; VENTING.CPP:369"},
+    {"name": "wind_factor", "kind": "number", "unit": "s/m/h (1/h per m/s)", "default": "0.2", "meaning": "Wind term wind_factor*wind_speed", "source": "SIMREG.CPP:983; VENTING.CPP:370"},
+    {"name": "max_air_change", "kind": "number", "unit": "1/h", "default": "5", "meaning": "Cap on air change. Empirical mode: cap after factor (cap not scaled). Natvent: cap = max_air_change*factor; 0 = no cap in natvent.", "source": "SIMREG.CPP:966-969,1005-1006; NatVent.cpp:625-636; VENTING.CPP:367"},
+    {"name": "natvent", "kind": "int", "values": ["0 = (Disabled): empirical model", "1 = (Automatic): type from zone geometry (NatVentCond)", "2 = Single Sided (SingleSidedDifLevel)", "3 = Cross", "4 = Combined Two Levels", "5 = Combined"], "default": "0", "meaning": "Natural ventilation model selector (combo index)", "source": "SIMBUILD.CPP:217-232; DisMdl.rc IDD_VENTING DLGINIT (line ~5115); VENTING.CPP:139,154,372"},
+    {"name": "max_wind", "kind": "number", "unit": "m/s", "default": "0", "meaning": "Natvent only: windows close when wind >= max_wind (0 = never)", "source": "NatVent.cpp:609; VENTING.CPP:371"},
+    {"name": "has_venting_geometry", "kind": "ref", "ref": "single", "target": ["VENTING_GEOMETRY"], "default": "$", "meaning": "Optional GUI helper used to compute temp_factor; not read by the simulation", "source": "CMPCTL2.cpp:274; VENTING.CPP:418-440"},
+    {"name": "sensor", "kind": "ref", "ref": "single", "target": ["THERMAL_ZONE"], "default": "$", "meaning": "Sensor zone for the set_point comparison; $ = own zone ('(Current)')", "source": "CMPCTL2.cpp:275; SIMZONE.CPP:428-434; SIMREG.CPP:971-977; NatVent.cpp:615-618; VENTING.CPP:156-185"}
+   ],
+   "defaults_source": "DISMDL/VENTING.CPP:361-378 (CVentingPage::OnNew)",
+   "example": {"file": "C:/Development/BSim/.testmodels/Office2.disxml", "xml": "<VENTING rid=\"#690\"><id>Venting588</id><basic_air_change>3</basic_air_change><temp_factor>0.1</temp_factor><temp_power>0.5</temp_power><wind_factor>0.1</wind_factor><max_air_change>5</max_air_change><natvent>0</natvent><max_wind>0</max_wind><has_venting_geometry>$</has_venting_geometry><sensor>$</sensor></VENTING>", "system": "<SYSTEM rid=\"#304\"><id>Venting</id><active>1</active><has_component>#690</has_component><has_schedule>#691</has_schedule><system_type>.VENTING_SYS.</system_type></SYSTEM>", "schedule": "<SCHEDULE rid=\"#691\"><id></id><has_control>#700</has_control><has_time_definition>#698</has_time_definition></SCHEDULE>", "time_definition": "<TIME_DEFINITION rid=\"#698\"><id>Work</id><hour>9-16</hour><day>1-5</day><week></week><month>1-12</month><tariff_class>0</tariff_class><protect>0</protect></TIME_DEFINITION>"}
+  },
+  "VENTING_GEOMETRY": {
+   "registration": "DISMDL/CMPCTL2.cpp:1773 (no supertype)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "<venting id>Geom", "source": "VENTING.CPP:425-428"},
+    {"name": "dh", "kind": "number", "unit": "m", "default": "0", "meaning": "Height difference between openings"},
+    {"name": "in_a_eff", "kind": "number", "unit": "m2", "default": "0", "meaning": "Effective inlet area"},
+    {"name": "out_a_eff", "kind": "number", "unit": "m2", "default": "0", "meaning": "Effective outlet area"},
+    {"name": "epsilon", "kind": "number", "unit": "-", "default": "0", "meaning": "Correction factor. HasB: b = epsilon*(0.067274*dh/(1/in^2+1/out^2))^p/(vol/3600)", "source": "CMPCTL2.cpp:320-333"}
+   ],
+   "defaults_source": "Constructor (CMPCTL2.h VentingGeometry: all 0); created on demand by VENTING.CPP:422-430",
+   "notes": "Not used by the simulation (only the GUI and the EXPTS3.CPP:660 tsbi3 export). Can always be $.",
+   "example": null
+  },
+  "VENTING_CTRL": {
+   "registration": "DISMDL/CMPCTL2.cpp:1774 (CONTROL)",
+   "fields": [
+    {"name": "id", "kind": "text", "default": "VentingCtrl<n>"},
+    {"name": "set_point", "kind": "number", "unit": "degC (operative temp of sensor zone)", "default": "23", "meaning": "Venting starts above this and is regulated down to it", "source": "SIMREG.CPP:902-910,976,980; NatVent.cpp:618,658; VENTING.CPP:658"},
+    {"name": "factor", "kind": "number", "unit": "-", "default": "1", "meaning": "Empirical mode: multiplies the air change (SIMREG.CPP:1005) and the CO2 mode flow (SIMREG.CPP:936). Natvent: multiplies only the max_air_change cap (NatVent.cpp:625). 0 means no venting in empirical mode.", "source": "VENTING.CPP:657"},
+    {"name": "set_point_co2", "kind": "number", "unit": "ppm", "default": "0", "meaning": "> 0 enables CO2-driven venting, if the weather/outdoor ppm > 100", "source": "SIMREG.CPP:917-923, 927-956; NatVent.cpp:612,642-655; VENTING.CPP:458 (page constructor, not reset in OnNew)"}
+   ],
+   "defaults_source": "DISMDL/VENTING.CPP:649-662 (CVentingCtrlPage::OnNew); set_point_co2 from the page constructor VENTING.CPP:458",
+   "example": {"file": "C:/Development/BSim/.testmodels/Office2.disxml", "xml": "<VENTING_CTRL rid=\"#700\"><id>OfficeVenting</id><set_point>22.5</set_point><factor>1</factor><set_point_co2>0</set_point_co2></VENTING_CTRL>", "schedule": "<SCHEDULE rid=\"#691\"><id></id><has_control>#700</has_control><has_time_definition>#698</has_time_definition></SCHEDULE>", "system": "<SYSTEM rid=\"#304\"><id>Venting</id><active>1</active><has_component>#690</has_component><has_schedule>#691</has_schedule><system_type>.VENTING_SYS.</system_type></SYSTEM>"}
+  }
+ },
+ "zone_references": [
+  {"field": "VENTILATION/air_source", "target": "THERMAL_ZONE", "dollar_means": "outdoor air (SIMZONE.CPP:45)"},
+  {"field": "ZONE_TEMP_CTRL/inlet_zone", "target": "THERMAL_ZONE", "dollar_means": "the zone regulates itself (no master zone)"},
+  {"field": "NIGHT_COOL_CTRL/sensor", "target": "THERMAL_ZONE", "dollar_means": "own zone operative temperature (SIMZONE.CPP:120)"},
+  {"field": "NIGHT_COOL_CTRL/sensor_const", "target": "CONSTRUCTION subtype (not a zone)", "dollar_means": "use the sensor zone's operative temp instead of a construction temp"},
+  {"field": "VENTING/sensor", "target": "THERMAL_ZONE", "dollar_means": "own zone (SIMREG.CPP:973-974; NatVent.cpp:616-617)"}
+ ],
+ "data_quality_warning": "78 of 99 DIS2 <VENTILATION> instances found under C:/Development/BSim (incl. worktrees) have TYPE-MISMATCHED refs. Examples: .testmodels/Office2.disxml #757 has has_input_fan=#759, which is a RECOVERING_UNIT, with output/recovery $ and orphan FANs #760/#761. Swmodel.disxml #159 has has_output_fan=#6, a THERMAL_ZONE. The corrected versions Tests/Models/Office2Co2/Office2Co2.disxml #757 (input #760, output #761, recovery #759) and Tests/Models/TestroomVentilation are consistent. Do not copy Office2/Office3/Swmodel ventilation blocks as templates.",
+ "unconfirmed": [
+  "No real XML instances anywhere under C:/Development/BSim for INLET_CTRL, MOISTURE_CTRL, VAV_CTRL, VAV2_CTRL, NIGHT_COOL_CTRL, RAC_CTRL, NVVK_CTRL or VENTING_GEOMETRY. Their XML layout is inferred from _p[] plus Pop/Push (CMPCTL2.cpp) only.",
+  "No example has natvent != 0, VENTING/sensor != $, set_point_co2 != 0, inlet_zone != $, air_source != $ or central_cool/heat = .T.",
+  "Whether a 0.07 kg/kg inlet_air_hum GUI default (INLET/VAV/VAV2/NIGHT_COOL) is intended. It looks like a typo for 0.007 (ZONE_TEMP_CTRL uses 0.007).",
+  "Detailed RAC_CTRL and MOISTURE_CTRL algorithms were only skimmed (SIMVENT.CPP:1005-1160, 1198-1330). The field meanings come from the code reads listed plus dialog labels.",
+  "Possible bug: SIMVENT.CPP:547 compares tx.T() > MinAirTemp where MaxAirTemp seems intended (ZONE_TEMP_CTRL high-limit branch).",
+  "SIMBUILD.CPP:230: case 5 lacks a break. This is harmless (it falls into default).",
+  "ZONE_TEMP_CTRL slave/master: the order dependence (whether the master zone is computed before the slave in a time step) was not verified.",
+  "Whether the multizone (mzm) path uses any VENTING fields beyond set_point/factor was not fully traced (MzmVent.cpp)."
+ ]
+}

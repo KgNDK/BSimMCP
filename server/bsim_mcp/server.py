@@ -49,9 +49,9 @@ BSimCLI on Windows. Always work from the model's full path.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
 - u_value cannot be set; change the build-up (search_constructions + set_construction).
-- A zone without a system (people, equipment, lighting, infiltration, heating, cooling, venting,
-  ventilation), or with BSim's empty placeholder: add_system makes it, person type included.
-  Nothing has to be made in BSim first.
+- Every BSim system can be made with add_system (zone systems, and shading/shutters on windows),
+  person type, fans etc. included, also into BSim's empty placeholders; set_control switches an
+  existing system to any control BSim accepts. Nothing has to be made in BSim first.
 - Project basis: read_ifc / compare_ifc for an IFC model (Revit: export IFC), read_drawing for PDF
   floor plans (page images + text, scale and room areas). The plugin cannot draw geometry.
 - Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
@@ -711,40 +711,75 @@ def copy_object(path: str, id: str, changes: dict[str, str] | None = None, attac
 
 
 @tool("write", "Tilføj system (kopi)")
-def add_system(path: str, zone: str, kind: str, values: dict[str, Any] | None = None, hours: str | None = None,
-               days: str | None = None, months: str | None = None, weeks: str | None = None,
-               profile: str | None = None, name: str | None = None, also_if_present: bool = False,
-               output_path: str | None = None) -> dict:
-    """Add a system to a zone in a COPY of the model (new file as set_value), with its own component,
-    control, time definition and, for people, a person type. Use it when the zone has no such
-    system, or only BSim's empty placeholder (a system with no component, as every system in a new
-    BSim 8.26 model): the placeholder is filled in and switched on. Nothing has to exist in the
-    model first; there is nothing to make in BSim.
-    kind: people, equipment, lighting, infiltration, heating, cooling, venting or ventilation.
-    values: field values; the main one is required: people number_of_people (persons in the zone),
-    equipment heat_load (kW for the zone), lighting general (kW for the zone), infiltration
-    basic_air_change (h-1), heating max_power (kW), cooling max_power (kW, negative), venting
-    basic_air_change (h-1), ventilation supply (m3/s). Other fields of the component, the control
-    (e.g. set_point) and for people the person type (person_heat in kW, person_co2 in l/h) or
-    people_type (an existing PEOPLE) can be given too; write TAG/field when a name is ambiguous.
-    Without person fields the model's own person type is used, else BSim 8.26's standard person
-    (100 W). Time: people, equipment, lighting, venting, ventilation run Mon-Fri 8-17 (hours 9-17,
-    hour n = (n-1):00-n:00), the rest all year; set the room type's usage time with
-    hours/days/months/weeks. profile: day profile for people/equipment/infiltration, e.g.
-    '100%9-12 50%13 100%14-17'. Refused when the zone already has a complete system of the kind
-    (change that with set_value, or also_if_present=true for a second one). Ask the user for the
-    values (room type, number of people, loads) before calling; do not guess them."""
+def add_system(path: str, zone: str, kind: str, values: dict[str, Any] | None = None, control: str | None = None,
+               hours: str | None = None, days: str | None = None, months: str | None = None,
+               weeks: str | None = None, profile: str | None = None, name: str | None = None,
+               also_if_present: bool = False, output_path: str | None = None) -> dict:
+    """Add a system in a COPY of the model (new file as set_value), with everything it needs:
+    component, control, time definition, and parts (person type, fans, heat-pump units, floor-heating
+    water data). Fills BSim 8.26's empty placeholders (a system with no component) and switches them
+    on. Nothing has to be made in BSim first.
+    kind and the main value(s) in values, which must come from the user or a guideline, never a guess:
+    people number_of_people (persons in the zone); equipment heat_load (kW for the zone); lighting
+    general (kW for the zone); infiltration basic_air_change (h-1); heating max_power (kW) +
+    set_point; cooling max_power (kW, negative) + set_point; venting basic_air_change (h-1, natvent
+    1-5 = natural ventilation through the windows' a_frac); ventilation supply (m3/s, both fans);
+    mixing air_flow (m3/s) + air_source (zone); moisture load (kg/h) or evap_model 1/2 + water
+    (construction); floor_heating destination (floor/ceiling construction of the zone) + layer (>= 1);
+    heat_pump nom_eff (kW) + nom_cop; shading and shutter need none.
+    zone: the zone (or a room in it); for shading and shutter a window (WINDOOR), or a zone = every
+    external window of it.
+    control: the control type, default the first: lighting light|daylight; heating thermostat|floor
+    (FLOOR_HEAT_CTRL, needs destination); cooling thermostat|fan_coil; ventilation
+    zone_temp|inlet|vav|vav2|moisture|night_cool|rac|nvvk; shading shading|sensor|blind|glare
+    (blind/glare need REF_POINTs from BSim's daylight calculation). Refused choices list the options.
+    values may also set any other field of the component, control or parts; write role/field when a
+    name is ambiguous (has_output_fan/pressure_rise, cool_data/set_point, dhw/nom_cop) or TAG/field.
+    Time: people, equipment, lighting, venting, ventilation Mon-Fri 8-17 (hours 9-17, hour n =
+    (n-1):00-n:00), the rest all year; set the room type's with hours/days/months/weeks. profile: day
+    profile ('100%9-12 50%13 100%14-17') for people, equipment, infiltration, moisture, heat pump and
+    mixing. Refused when the zone/window already has a complete system of the kind (use set_value /
+    set_control; also_if_present=true for a second one in a zone). A people system without person
+    type gets one. Window opening (WINREG) is not simulated by BSim: use venting with natvent."""
     try:
         source = Path(path).expanduser().resolve()
         m = _load(str(source))
-        b, out = SYS.add_system(m, zone, kind, values, hours=hours, days=days, months=months, weeks=weeks,
-                                profile=profile, name=name, also_if_present=also_if_present)
+        b, out = SYS.add_system(m, zone, kind, values, control=control, hours=hours, days=days, months=months,
+                                weeks=weeks, profile=profile, name=name, also_if_present=also_if_present)
         saved, issues, _ = _save_structural(source, m, output_path, b.added, b.removed, b.fields)
     except (ModelError, ValueError, OSError) as e:
         return _error(e)
     return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
             **({"validation": issues[:10]} if issues else {}),
-            "next": "check_model or run_simulation on the new file; change values with set_value or set_schedule"}
+            "next": "check_model or run_simulation on the new file; change values with set_value, the control "
+                    "with set_control, the time with set_schedule"}
+
+
+@tool("write", "Skift styring (kopi)")
+def set_control(path: str, system: str, control: str | None = None, values: dict[str, Any] | None = None,
+                schedule: int = 1, new_schedule: bool = False, hours: str | None = None, days: str | None = None,
+                months: str | None = None, weeks: str | None = None, profile: str | None = None,
+                output_path: str | None = None) -> dict:
+    """Give an existing system a new control in a COPY of the model (new file as set_value): any
+    control BSim accepts for the system, e.g. ventilation zone_temp -> vav (CO2 with co2_set_point),
+    night_cool, inlet, moisture, rac, nvvk, vav2; heating thermostat -> floor; cooling -> fan_coil;
+    lighting -> daylight; shading -> sensor/blind/glare. system: '#n' or a unique SYSTEM name.
+    control: the type (as add_system); omitted = a new control of the current type with the given
+    values. schedule: which of the system's schedules (1 = first) gets it; its time is kept.
+    new_schedule=true instead adds a schedule FIRST with its own time (hours/days/months/weeks) and
+    this control, e.g. night cooling at night or a heating set-back; BSim uses the first schedule
+    that matches an hour. A schedule shared with another system is copied first."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        b, out = SYS.set_control(m, system, control, values, schedule=schedule, new_schedule=new_schedule,
+                                 hours=hours, days=days, months=months, weeks=weeks, profile=profile)
+        saved, issues, _ = _save_structural(source, m, output_path, b.added, b.removed, b.fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
+            **({"validation": issues[:10]} if issues else {}),
+            "next": "run_simulation on the new file; describe_schedules shows when each control applies"}
 
 
 @tool("write", "Fjern objekt (kopi)")

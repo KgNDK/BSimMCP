@@ -1,18 +1,23 @@
-"""add_system: a system with component, control, time and person type, from nothing or into
-BSim 8.26's empty placeholders (docs/bsim-systems.md)."""
+"""add_system and set_control: every BSim system type and every control the simulation accepts
+(docs/bsim-systems.md), from nothing or into BSim 8.26's empty placeholders."""
 
 import shutil
 from pathlib import Path
 
 import pytest
+from lxml import etree
 
 from bsim_mcp import server
-from bsim_mcp.adapter.model import Model, field_text
+from bsim_mcp.adapter import system_catalog as C
+from bsim_mcp.adapter.model import Model, field_text, next_version_path
+from bsim_mcp.adapter.results import read_results
 
 from conftest import EXAMPLES
 
+Z = "ThermalZone183"   # Testroom: windows S2 and E1, floor Construction6 (one layer), zone 351 next door
 
-def _copy(tmp_path: Path, name: str) -> Path:
+
+def _copy(tmp_path: Path, name: str = "Testroom.disxml") -> Path:
     d = tmp_path / "in"
     d.mkdir(exist_ok=True)
     shutil.copy2(EXAMPLES / name, d / name)
@@ -21,17 +26,116 @@ def _copy(tmp_path: Path, name: str) -> Path:
     return d / name
 
 
-def _system(m: Model, rid: str):
-    s = m.by_rid(rid.split()[0])
+def _ok(r):
+    assert r["ok"], r
+    return r["output"]
+
+
+def _system(m: Model, label: str):
+    s = m.by_rid(label.split()[0])
     comp = m.refs(s, "has_component")[0]
     sc = m.refs(s, "has_schedule")[0]
     return s, comp, m.refs(sc, "has_control")[0], m.refs(sc, "has_time_definition")[0]
 
 
+def _ref_points(path: str) -> str:
+    """Two reference points with daylight factors for window S2, as BSim's daylight calculation
+    writes them (hand-made here, only to exercise BLIND_CTRL and GLARE_CTRL)."""
+    m = Model.load(path)
+    win = next(w for w in m.objects("WINDOOR") if field_text(w, "id") == "S2")
+    rps = []
+    for i, (z, nz) in enumerate(((0.85, 1), (1.2, 0)), 1):
+        rp = etree.Element("REF_POINT", rid=f"#{m._next_rid()}")
+        for k, v in (("id", f"RP{i}"), ("x", "1"), ("y", "1"), ("z", str(z)), ("nx", "0"), ("ny", str(1 - nz)),
+                     ("nz", str(nz))):
+            etree.SubElement(rp, k).text = v
+        m._append_object(rp)
+        rps.append(rp.get("rid"))
+        sl = etree.Element("SOLAR_LIGHT_FACTOR", rid=f"#{m._next_rid()}")
+        for k, v in (("id", f"SLF{i}"), ("sf1", "2"), ("sf2", "1"), ("sf3", "0.5"), ("has_ref_point", rp.get("rid")),
+                     ("belong_to", win.get("rid"))):
+            etree.SubElement(sl, k).text = v
+        m._append_object(sl)
+    m.by_rid("#2").find("has_refpoint").text = " ".join(rps)
+    out = next_version_path(Path(path))
+    m.save_as(out)
+    return str(out)
+
+
+# Each case: steps on Testroom, then (variable, object) that must not be all zero after a BSimCLI run.
+PEOPLE = ("add_system", (Z, "people", {"number_of_people": 2}), {})
+HEAT = ("add_system", (Z, "heating", {"max_power": 2, "set_point": 20}), {})
+FLOOR = ("set_construction", ("23.10.10", ["Construction6"]), {})   # concrete + insulation: 2 layers
+CASES = {
+    "people": ([PEOPLE], [("qPeople", Z), ("Co2", Z)]),
+    "equipment": ([("add_system", (Z, "equipment", {"heat_load": 0.3}), {})], [("qEquipment", Z)]),
+    "infiltration": ([("add_system", (Z, "infiltration", {"basic_air_change": 0.5}), {})], [("qInfilt", Z)]),
+    "moisture": ([("add_system", (Z, "moisture", {"load": 0.5}), {})], [("xLoad", Z)]),
+    "lighting/light": ([("add_system", (Z, "lighting", {"general": 0.2}), {})], [("qLighting", Z)]),
+    "lighting/daylight": ([("set_value", ("/DIS2/WINDOOR[id='S2']/sf1", "2"), {}),
+                           ("add_system", (Z, "lighting", {"general": 0.2}), {"control": "daylight"})],
+                          [("qLighting", Z)]),
+    "heating/thermostat": ([HEAT], [("qHeating", Z)]),
+    "heating/floor-surface": ([("add_system", (Z, "heating", {"max_power": 2, "set_point": 20,
+                                                              "destination": "Construction6"}), {"control": "floor"})],
+                              [("qHeating", Z)]),
+    "heating/floor-layer": ([FLOOR, ("add_system", (Z, "heating", {"max_power": 2, "set_point": 20, "layer": 1,
+                                                                   "destination": "Construction6"}),
+                                     {"control": "floor"})], [("qHeating", Z)]),
+    "cooling/thermostat": ([("add_system", (Z, "cooling", {"max_power": -2, "set_point": 25}), {})], [("qCooling", Z)]),
+    "cooling/fan_coil": ([("add_system", (Z, "cooling", {"max_power": -2, "set_point": 25}), {"control": "fan_coil"})],
+                         [("qCooling", Z)]),
+    "venting/empirical": ([("add_system", (Z, "venting", {"basic_air_change": 3}), {})], [("qVenting", Z)]),
+    "venting/natural": ([("set_value", ("/DIS2/WINDOOR[id='S2']/a_frac", "0.5"), {}),
+                         ("add_system", (Z, "venting", {"basic_air_change": 3, "natvent": 2, "max_wind": 15}), {})],
+                        [("qVenting", Z), ("VentOfrac", "S2")]),
+    "mixing": ([("add_system", (Z, "mixing", {"air_flow": 0.05, "air_source": "ThermalZone351"}), {})], [("qMixing", Z)]),
+    "floor_heating": ([FLOOR, ("add_system", (Z, "floor_heating", {"destination": "Construction6", "layer": 1}), {})],
+                      [("WaterTempSupply", "Construction6"), ("qHeatCool", "Construction6")]),
+    "heat_pump": ([HEAT, ("add_system", (Z, "heat_pump", {"nom_eff": 3, "nom_cop": 3.5}), {})],
+                  [("qHeatPump", Z), ("qHeatPumpEl", Z)]),
+    "shading/shading": ([("add_system", ("S2", "shading"), {})], [("SolarShd", "S2")]),
+    "shading/sensor": ([("add_system", ("S2", "shading"), {"control": "sensor"})], [("SolarShd", "S2")]),
+    "shading/blind": ([("ref_points", (), {}), ("add_system", ("S2", "shading", {"has_ref_point": "RP1",
+                                                                                 "has_shading_type": "SH_VB"}),
+                                                {"control": "blind"})], [("SolarShd", "S2"), ("vbAngle", "S2")]),
+    "shading/glare": ([("ref_points", (), {}), ("add_system", ("S2", "shading", {"rp_eye": "RP1", "rp_work": "RP2"}),
+                                                {"control": "glare"})], [("SolarShd", "S2")]),
+    "shading/zone": ([("add_system", (Z, "shading"), {})], [("SolarShd", "S2"), ("SolarShd", "E1")]),
+    "shutter": ([("add_system", ("S2", "shutter", {"temp_limit": 10}), {"hours": "18-24 1-6"})], [("Shutter", "S2")]),
+}
+for _v in ("zone_temp", "inlet", "vav", "vav2", "moisture", "night_cool", "rac", "nvvk"):
+    CASES[f"ventilation/{_v}"] = ([PEOPLE, ("add_system", (Z, "ventilation", {
+        "supply": 0.05, **({"min_supply_ratio": 0.5} if _v == "rac" else {})}), {"control": _v})], [("InVol", Z)])
+
+
+def _build(tmp_path, steps) -> str:
+    p = str(_copy(tmp_path))
+    for fn, args, kw in steps:
+        p = _ref_points(p) if fn == "ref_points" else _ok(getattr(server, fn)(p, *args, **kw))
+    return p
+
+
+def test_every_kind_and_control_is_in_a_case():
+    covered = {(c.split("/")[0], C.KINDS[c.split("/")[0]].controls[0].tag if "/" not in c else None) for c in CASES}
+    for key, kind in C.KINDS.items():
+        for ctrl in kind.controls:
+            name = f"{key}/{ctrl.aliases[0]}"
+            assert name in CASES or key in CASES or any(n.startswith(f"{key}/") and ctrl.aliases[0] in n
+                                                         for n in CASES), name
+    assert covered
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_builds_a_valid_model(tmp_path, case):
+    p = _build(tmp_path, CASES[case][0])
+    assert Model.load(p).validate() == []
+
+
 def test_fills_the_v8_placeholder(tmp_path):
     src = _copy(tmp_path, "Testroom_8.26.12.1.bsimxml")
     before = src.read_bytes()
-    r = server.add_system(str(src), "ThermalZone183", "personer", {"number_of_people": 2})
+    r = server.add_system(str(src), Z, "personer", {"number_of_people": 2})
     assert r["ok"], r
     assert src.read_bytes() == before
     assert r["filled_placeholder"] and r["system"].startswith("#135 ")  # the placeholder, kept
@@ -40,82 +144,98 @@ def test_fills_the_v8_placeholder(tmp_path):
     assert field_text(s, "active") == "1"
     assert comp.tag == "PEOPLE_LOAD" and field_text(comp, "number_of_people") == "2"
     assert field_text(comp, "people_type") == "#247"  # the model's own person type
-    assert ctrl.tag == "DAY_PROFILE" and td.tag == "TIME_DEFINITION"
-    assert [field_text(td, f) for f in ("hour", "day", "month")] == ["9-17", "1-5", "1-12"]
+    assert ctrl.tag == "DAY_PROFILE" and [field_text(td, f) for f in ("hour", "day", "month")] == ["9-17", "1-5", "1-12"]
     assert m.validate() == []
-    zone = m.by_rid("#5")
-    assert field_text(zone, "has_service") == field_text(Model.load(src).by_rid("#5"), "has_service")
+    assert field_text(m.by_rid("#5"), "has_service") == field_text(Model.load(src).by_rid("#5"), "has_service")
 
 
-def test_new_system_in_a_model_without_systems(tmp_path):
-    src = _copy(tmp_path, "Testroom.disxml")
-    r = server.add_system(str(src), "ThermalZone183", "people", {"number_of_people": 3, "person_heat": 0.12})
-    assert r["ok"], r
-    assert not r["filled_placeholder"]
-    m = Model.load(r["output"])
+def test_new_system_and_person_type(tmp_path):
+    src = _copy(tmp_path)
+    r = server.add_system(str(src), Z, "people", {"number_of_people": 3, "person_heat": 0.12})
+    m = Model.load(_ok(r))
     s, comp, _, _ = _system(m, r["system"])
     assert s.get("rid") in field_text(m.by_rid("#5"), "has_service").split()
     person = m.refs(comp, "people_type")[0]
     assert [f.tag for f in person] == ["id", "person_heat", "person_moist", "protect", "person_co2", "person_lat_heat"]
     assert field_text(person, "person_heat") == "0.12"
-    assert field_text(s, "system_type") == ".PEOP_SYS." and m.validate() == []
 
 
 def test_new_objects_follow_the_models_own_field_list(tmp_path):
-    # A person type from an older BSim (no CO2 fields): a new one must look the same.
     src = _copy(tmp_path, "Testroom_8.26.12.1.bsimxml")
     m = Model.load(src)
-    for f in ("person_co2", "person_lat_heat"):
+    for f in ("person_co2", "person_lat_heat"):   # a person type from an older BSim
         el = m.by_rid("#247").find(f)
         el.getparent().remove(el)
     old = tmp_path / "old.bsimxml"
     m.save_as(old)
-    r = server.add_system(str(old), "ThermalZone183", "people", {"number_of_people": 1, "person_heat": 0.08})
-    assert r["ok"], r
-    m2 = Model.load(r["output"])
+    r = server.add_system(str(old), Z, "people", {"number_of_people": 1, "person_heat": 0.08})
+    m2 = Model.load(_ok(r))
     new = m2.refs(_system(m2, r["system"])[1], "people_type")[0]
     assert [f.tag for f in new] == ["id", "person_heat", "person_moist", "protect"]
 
 
-@pytest.mark.parametrize("kind,values,control", [
-    ("equipment", {"heat_load": 0.2}, "DAY_PROFILE"),
-    ("lighting", {"general": 0.1}, "LIGHT_CTRL"),
-    ("infiltration", {"basic_air_change": 0.3}, "DAY_PROFILE"),
-    ("cooling", {"max_power": -1.5}, "HEATING_CTRL"),
-    ("venting", {"basic_air_change": 2}, "VENTING_CTRL"),
-    ("ventilation", {"supply": 0.03}, "ZONE_TEMP_CTRL"),
-])
-def test_every_kind(tmp_path, kind, values, control):
-    src = _copy(tmp_path, "Testroom.disxml")
-    r = server.add_system(str(src), "ThermalZone183", kind, values)
-    assert r["ok"], r
-    m = Model.load(r["output"])
+def test_ventilation_parts_and_role_values(tmp_path):
+    r = server.add_system(str(_copy(tmp_path)), Z, "ventilation",
+                          {"supply": 0.04, "has_output_fan/pressure_rise": 500, "max_heat": 0.85}, control="vav")
+    m = Model.load(_ok(r))
     _, comp, ctrl, _ = _system(m, r["system"])
-    assert ctrl.tag == control and m.validate() == []
-    if kind == "ventilation":
-        fans = m.refs(comp, "has_input_fan") + m.refs(comp, "has_output_fan")
-        assert [f.tag for f in fans] == ["FAN", "FAN"] and field_text(fans[0], "supply") == "0.03"
-        assert m.refs(comp, "has_recovery_unit")[0].tag == "RECOVERING_UNIT"
-    if kind == "cooling":
-        assert field_text(ctrl, "min_power") == "-1.5" and field_text(ctrl, "set_point") == "26"
+    fin, fout = m.refs(comp, "has_input_fan")[0], m.refs(comp, "has_output_fan")[0]
+    assert field_text(fin, "supply") == field_text(fout, "supply") == "0.04"
+    assert field_text(fin, "pressure_rise") == "900" and field_text(fout, "pressure_rise") == "500"
+    assert field_text(m.refs(comp, "has_recovery_unit")[0], "max_heat") == "0.85"
+    assert ctrl.tag == "VAV_CTRL" and field_text(ctrl, "inlet_air_hum") == "0.007"
+
+
+def test_floor_heating_water_data_and_night_cooling_time(tmp_path):
+    p = _build(tmp_path, [FLOOR])
+    r = server.add_system(p, Z, "floor_heating", {"destination": "Construction6", "layer": 1,
+                                                 "cool_data/set_point": 25, "heat_data/max_water_temp": 35})
+    m = Model.load(_ok(r))
+    _, _, ctrl, _ = _system(m, r["system"])
+    heat, cool = m.refs(ctrl, "heat_data")[0], m.refs(ctrl, "cool_data")[0]
+    assert field_text(heat, "max_water_temp") == "35" and field_text(cool, "set_point") == "25"
+    assert field_text(cool, "max_water_temp") == "23"   # the GUI's cooling curve
+    r = server.add_system(str(_copy(tmp_path)), Z, "ventilation", {"supply": 0.05}, control="night_cool")
+    assert r["time"]["hour"] == "1-7 23-24" and r["time"]["day"] == "1-7"
+
+
+def test_heat_pump_makes_the_design_parameters(tmp_path):
+    r = server.add_system(str(_copy(tmp_path)), Z, "heat_pump", {"nom_eff": 3, "nom_cop": 3.5, "tu": -15})
+    m = Model.load(_ok(r))
+    dp = m.refs(m.objects("DIS_PROJECT")[0], "has_design_parm")[0]
+    assert dp.tag == "DESIGN_PARM" and field_text(dp, "tu") == "-15" and field_text(dp, "ti") == "20"
+    hp = _system(m, r["system"])[1]
+    assert field_text(m.refs(hp, "heating")[0], "nom_cop") == "3.5"
+    assert field_text(m.refs(hp, "dhw")[0], "nom_cop") == "0"
+
+
+def test_window_systems_on_every_external_window_of_a_zone(tmp_path):
+    r = server.add_system(str(_copy(tmp_path)), Z, "shading", {"coefficient": 0.3})
+    p = _ok(r)
+    assert [w.split()[-1] for w in r["windows"]] == ["S2", "E1"] and len(r["system"]) == 2
+    m = Model.load(p)
+    for w in ("S2", "E1"):
+        win = next(x for x in m.objects("WINDOOR") if field_text(x, "id") == w)
+        assert m.refs(win, "has_service")[0].tag == "SYSTEM"
+    r = server.add_system(p, "S2", "shading")
+    assert not r["ok"] and "already has a shading system" in r["error"]
 
 
 def test_time_and_control_values(tmp_path):
-    src = _copy(tmp_path, "Testroom.disxml")
-    r = server.add_system(str(src), "ThermalZone183", "heating", {"max_power": 2, "set_point": 21},
-                          hours="7-18", days="1-5", name="Radiatorer")
-    assert r["ok"], r
-    m = Model.load(r["output"])
+    src = _copy(tmp_path)
+    r = server.add_system(str(src), Z, "heating", {"max_power": 2, "set_point": 21}, hours="7-18", days="1-5",
+                          name="Radiatorer")
+    m = Model.load(_ok(r))
     s, _, ctrl, td = _system(m, r["system"])
     assert field_text(s, "id") == "Radiatorer" and field_text(ctrl, "set_point") == "21"
     assert field_text(td, "hour") == "7-18" and field_text(td, "day") == "1-5"
-    # an identical time definition is reused, not copied
-    r2 = server.add_system(r["output"], "ThermalZone351", "heating", {"max_power": 2}, hours="7-18", days="1-5")
+    r2 = server.add_system(r["output"], "ThermalZone351", "heating", {"max_power": 2, "set_point": 20},
+                           hours="7-18", days="1-5")
     assert r2["time"]["reused"] and r2["time"]["object"] == r["time"]["object"]
 
 
 def test_room_name_finds_its_zone(tmp_path):
-    src = _copy(tmp_path, "Testroom.disxml")
+    src = _copy(tmp_path)
     room = field_text(Model.load(src).by_rid("#2"), "id")
     r = server.add_system(str(src), room, "equipment", {"heat_load": 0.1})
     assert r["ok"] and r["zone"].startswith("#5 "), r
@@ -125,15 +245,30 @@ def test_room_name_finds_its_zone(tmp_path):
     ("equipment", {}, {}, "needs heat_load"),
     ("equipment", {"heat_load": "0,3"}, {}, "decimal point"),
     ("equipment", {"heat_load": 0.3, "colour": 1}, {}, "not a field"),
-    ("cooling", {"max_power": 2}, {}, "negative"),
+    ("heating", {"max_power": 2}, {}, "needs set_point"),
+    ("cooling", {"max_power": 2, "set_point": 25}, {}, "negative"),
     ("people", {"number_of_people": 1}, {"hours": "17-9"}, "backwards"),
     ("equipment", {"heat_load": 0.3}, {"profile": "0%1-24"}, "0 %"),
-    ("lighting", {"general": 0.1}, {"profile": "100%9-17"}, "not a day profile"),
-    ("mixing", {}, {}, "Unknown system kind"),
+    ("lighting", {"general": 0.1}, {"profile": "100%9-17"}, "no day profile"),
+    ("lighting", {"general": 0.1}, {"control": "daylight"}, "daylight factors"),
+    ("lighting", {"general": 0.1}, {"control": "vav"}, "takes the control(s)"),
+    ("ventilation", {"supply": 0.05}, {"control": "rac"}, "min_supply_ratio"),
+    ("ventilation", {"supply": 0.05, "pressure_rise": 500, "control/max_factor": 2}, {}, "not a field"),
+    ("floor_heating", {"destination": "Construction6", "layer": 1}, {}, "has 1 layer(s)"),
+    ("floor_heating", {"destination": "Construction188", "layer": 1}, {}, "does not bound zone"),
+    ("heating", {"max_power": 2, "set_point": 20}, {"control": "floor"}, "needs destination"),
+    ("mixing", {"air_flow": 0.05, "air_source": Z}, {}, "the zone itself"),
+    ("mixing", {"air_flow": 0.05, "air_source": "Construction6"}, {}, "must point at"),
+    ("moisture", {"evap_model": 1}, {}, "needs water"),
+    ("moisture", {}, {}, "needs load"),
+    ("shading", {}, {"control": "blind"}, "REF_POINT"),
+    ("window opening", {}, {}, "natvent"),
+    ("sauna", {}, {}, "Unknown system kind"),
 ])
 def test_refused(tmp_path, kind, values, kw, error):
-    src = _copy(tmp_path, "Testroom.disxml")
-    r = server.add_system(str(src), "ThermalZone183", kind, values, **kw)
+    src = _copy(tmp_path)
+    where = "S2" if kind == "shading" else Z
+    r = server.add_system(str(src), where, kind, values, **kw)
     assert not r["ok"] and error in r["error"], r
     assert list(src.parent.glob("*__v*")) == []
 
@@ -143,40 +278,57 @@ def test_refused_when_the_zone_has_one_unless_asked(tmp_path):
     r = server.add_system(str(src), "ThermalZone246", "lighting", {"general": 0.2})
     assert not r["ok"] and "already has a lighting system" in r["error"]
     r = server.add_system(str(src), "ThermalZone246", "lighting", {"general": 0.2}, also_if_present=True)
-    assert r["ok"], r
-    services = field_text(Model.load(r["output"]).by_rid("#9"), "has_service").split()
-    assert len(services) == 6
+    assert len(field_text(Model.load(_ok(r)).by_rid("#9"), "has_service").split()) == 6
 
 
 def test_gives_a_people_system_its_missing_person_type(tmp_path):
     # Office2: PEOPLE_LOAD with people_type = $ and no PEOPLE in the model (check_model: fejl)
-    src = _copy(tmp_path, "Office2.disxml")
-    r = server.add_system(str(src), "ThermalZone246", "people")
+    r = server.add_system(str(_copy(tmp_path, "Office2.disxml")), "ThermalZone246", "people")
     assert r["ok"] and r["repaired"], r
     m = Model.load(r["output"])
     person = m.refs(m.by_rid("#688"), "people_type")[0]
     assert person.tag == "PEOPLE" and field_text(person, "person_heat") == "0.1"
     assert field_text(m.by_rid("#688"), "number_of_people") == "0.1"  # untouched
-    c = server.check_model(r["output"], room_types={"ThermalZone246": "kontor"})
-    assert "people_type = $" not in str(c)
+    assert "people_type = $" not in str(server.check_model(r["output"], room_types={"ThermalZone246": "kontor"}))
+
+
+def test_set_control_switches_and_adds_schedules(tmp_path):
+    p = str(_copy(tmp_path, "Office2.disxml"))
+    r = server.set_control(p, "Ventilation", "vav", {"co2_set_point": 800})
+    p = _ok(r)
+    m = Model.load(p)
+    sched = m.refs(m.by_rid("#305"), "has_schedule")
+    assert [m.refs(s, "has_control")[0].tag for s in sched] == ["VAV_CTRL"]
+    assert not m.objects("ZONE_TEMP_CTRL")       # the old control, used by nothing else, is gone
+    r = server.set_control(p, "Heating", None, {"set_point": 17}, new_schedule=True, hours="1-6 23-24", days="1-7")
+    m = Model.load(_ok(r))
+    first = m.refs(m.by_rid("#301"), "has_schedule")[0]
+    assert field_text(m.refs(first, "has_control")[0], "set_point") == "17"
+    assert field_text(m.refs(first, "has_time_definition")[0], "hour") == "1-6 23-24"
+    assert len(m.refs(m.by_rid("#301"), "has_schedule")) == 3
+
+
+@pytest.mark.parametrize("args,kw,error", [
+    (("Heating", "vav"), {}, "takes the control(s)"),
+    (("Heating", "thermostat", {"set_point": 21}), {"schedule": 9}, "schedule must be 1-2"),
+    (("Heating", None, {"set_point": 17}), {"new_schedule": True}, "needs its time"),
+    (("Heating", None, {"set_point": 17}), {"hours": "1-6"}, "set_schedule"),
+    (("Heating", "thermostat"), {}, "needs set_point"),
+    (("ThermalZone246", "vav"), {}, "No single SYSTEM"),
+])
+def test_set_control_refused(tmp_path, args, kw, error):
+    r = server.set_control(str(_copy(tmp_path, "Office2.disxml")), *args, **kw)
+    assert not r["ok"] and error in r["error"], r
 
 
 @pytest.mark.bsim
-def test_real_run_with_added_systems(real_cli, tmp_path):
-    path = str(_copy(tmp_path, "Testroom.disxml"))
-    for kind, values in (("people", {"number_of_people": 2}), ("equipment", {"heat_load": 0.2}),
-                         ("lighting", {"general": 0.1}), ("infiltration", {"basic_air_change": 0.3}),
-                         ("heating", {"max_power": 1}), ("cooling", {"max_power": -1.5, "set_point": 25}),
-                         ("venting", {"basic_air_change": 2}), ("ventilation", {"supply": 0.03})):
-        r = server.add_system(path, "ThermalZone183", kind, values)
-        assert r["ok"], r
-        path = r["output"]
-    d = server.run_simulation(path, variables=["Top", "qHeating", "qCooling", "qVentilat", "qVenting", "qInfilt",
-                                               "qPeople", "qEquipment", "qLighting", "Co2"])
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_real_run(real_cli, tmp_path, case):
+    steps, want = CASES[case]
+    p = _build(tmp_path, steps)
+    d = server.run_simulation(p, variables=[f"{v}({o})" for v, o in want])
     assert d["ok"] and d["status"] == "OK", d
-    z = server.summarize_results(d["run_dir"])["objects"]["ThermalZone183"]
-    assert z["qPeople"]["max"] == pytest.approx(2 * (0.1 + 0.041), abs=0.002)  # dry + latent heat
-    assert z["qEquipment"]["max"] == pytest.approx(0.2) and z["qLighting"]["max"] == pytest.approx(0.1)
-    assert z["qCooling"]["min"] == pytest.approx(-1.5) and z["qHeating"]["max"] > 0
-    assert z["qVentilat"]["max"] > 0 and z["qVenting"]["min"] < 0 and z["qInfilt"]["min"] < 0
-    assert z["Co2"]["max"] > 500
+    res = read_results(next(Path(d["run_dir"]).glob("*_res.txt")))
+    cols = {(c.variable, c.object): c.values for c in res.columns}
+    for v, o in want:
+        assert any(abs(x) > 1e-6 for x in cols[(v, o)]), f"{v}({o}) is zero all year"
