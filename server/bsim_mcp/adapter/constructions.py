@@ -4,7 +4,8 @@ Read from BSim's source (read only), see docs/constructions.md:
 - The database (.disdb) is an Access 97/2000 (Jet 3/4) file. It is read with the pure-Python
   'access-parser' (cross-checked row by row against Microsoft's Jet ODBC driver: identical for
   building_element, layer, material, construction_material, finish_material, frame_material;
-  glazing_material is NOT read correctly from Jet 3 files, so windows are not built up here).
+  glazing_material is NOT read correctly from Jet 3 files; from Jet 4 files such as BSim2011.disdb it
+  is identical to Jet ODBC. Windows and doors are built up in adapter/windows.py).
 - BSimCLI fetches the layers of every building element whose composed_of is empty from the
   database by its sfb code (BSimCLI/ModelRunner.cpp:177-189, DISDB5/EXPORT.CPP:61-101), then
   recomputes resistance, thickness and each construction's U (ModelRunner.cpp:191-195).
@@ -26,6 +27,7 @@ from bsim_mcp.adapter import cli
 from bsim_mcp.adapter.model import Model, ModelError, field_text
 
 TABLES = ("building_element", "layer", "material", "construction_material")
+OPTIONAL_TABLES = ("glazing_material", "frame_material")  # windows and doors (adapter/windows.py)
 
 
 class DatabaseError(ValueError):
@@ -44,6 +46,14 @@ def _load(path: str, mtime: float) -> dict:
             raise DatabaseError(f"{Path(path).name} has no table '{t}'; is it a BSim database?")
         d = db.parse_table(t)
         out[t] = [dict(zip(d, r)) for r in zip(*d.values())]
+    for t in OPTIONAL_TABLES:
+        out[t] = []
+        if t in db.catalog:
+            try:
+                d = db.parse_table(t)
+                out[t] = [dict(zip(d, r)) for r in zip(*d.values())]
+            except Exception:  # noqa: BLE001 - windows are then reported as unreadable, walls still work
+                pass
     return out
 
 
@@ -66,6 +76,10 @@ class Database:
             self.layers.setdefault(r["part_of"], []).append(r)
         for ls in self.layers.values():
             ls.sort(key=lambda r: r["order"] or 0)
+        self.glazing = {r["made_of"]: r for r in t["glazing_material"] if r.get("made_of")}
+        self.frames = {r["made_of"]: r for r in t["frame_material"] if r.get("made_of")}
+        # access-parser reads glazing_material of a Jet 3 file (e.g. SBIDATA) as empty rows
+        self.glazing_readable = bool(self.glazing)
 
     def is_opaque(self, sfb: str) -> bool:
         """A build-up of construction materials (walls, roofs, floors), not a window or door."""
@@ -179,8 +193,7 @@ def _pick_targets(model: Model, targets: list[str] | None, from_element: str | N
         if not found:
             raise ModelError(f"No construction '{t}'")
         if any(c.tag == "WINDOOR" for c in found):
-            raise ModelError(f"'{t}' is a window/door; this tool swaps opaque build-ups only (windows: set_value "
-                             "WINDOOR/of_type to another COMPLETION_ELEMENT in the model)")
+            raise ModelError(f"'{t}' is a window/door; this tool swaps opaque build-ups only (windows: set_window)")
         chosen += found
     seen, out = set(), []
     for c in chosen:

@@ -27,7 +27,8 @@ med BSimCLI 8.26.12.1.
 - **Krydstjek:** alle rækker i `building_element`, `layer`, `material`, `construction_material`,
   `finish_material` og `frame_material` er identiske mellem access-parser og 32-bit Jet ODBC for
   både `examples/SBIDATA.disdb` og installationens `BSim2011.disdb`. `glazing_material` i
-  SBIDATA (Jet 3) læses **forkert** (tomme felter), så vinduer og døre bygges ikke op her.
+  SBIDATA (Jet 3) læses **forkert** (tomme felter). I BSim2011.disdb (Jet 4) er den ens med Jet
+  ODBC. Vinduer og døre: se `docs/windows.md`.
 - Tabeller der bruges:
 
   | Tabel | Felter |
