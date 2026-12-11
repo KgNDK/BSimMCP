@@ -29,6 +29,7 @@ from bsim_mcp import schemas as SC
 from bsim_mcp.adapter import checks, cli, guidelines, variables
 from bsim_mcp.adapter import drawings as DR
 from bsim_mcp.adapter import ifc as IFC
+from bsim_mcp.adapter import systems as SYS
 from bsim_mcp.adapter import variation as pv
 from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
@@ -48,6 +49,9 @@ BSimCLI on Windows. Always work from the model's full path.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
 - u_value cannot be set; change the build-up (search_constructions + set_construction).
+- A zone without a system (people, equipment, lighting, infiltration, heating, cooling, venting,
+  ventilation), or with BSim's empty placeholder: add_system makes it, person type included.
+  Nothing has to be made in BSim first.
 - Project basis: read_ifc / compare_ifc for an IFC model (Revit: export IFC), read_drawing for PDF
   floor plans (page images + text, scale and room areas). The plugin cannot draw geometry.
 - Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
@@ -704,6 +708,43 @@ def copy_object(path: str, id: str, changes: dict[str, str] | None = None, attac
             "of": m.label(src), **({"also_copied": sorted(m.label(m.by_rid(r)) for r in new - {el.get("rid")})}
                                   if len(new) > 1 else {}), "attached_to": [f"{m.label(m.by_rid(r))}/{f}" for r, f in attach],
             "next": "set_value on the copy's fields (reference " + el.get("rid") + "), then run_simulation"}
+
+
+@tool("write", "Tilføj system (kopi)")
+def add_system(path: str, zone: str, kind: str, values: dict[str, Any] | None = None, hours: str | None = None,
+               days: str | None = None, months: str | None = None, weeks: str | None = None,
+               profile: str | None = None, name: str | None = None, also_if_present: bool = False,
+               output_path: str | None = None) -> dict:
+    """Add a system to a zone in a COPY of the model (new file as set_value), with its own component,
+    control, time definition and, for people, a person type. Use it when the zone has no such
+    system, or only BSim's empty placeholder (a system with no component, as every system in a new
+    BSim 8.26 model): the placeholder is filled in and switched on. Nothing has to exist in the
+    model first; there is nothing to make in BSim.
+    kind: people, equipment, lighting, infiltration, heating, cooling, venting or ventilation.
+    values: field values; the main one is required: people number_of_people (persons in the zone),
+    equipment heat_load (kW for the zone), lighting general (kW for the zone), infiltration
+    basic_air_change (h-1), heating max_power (kW), cooling max_power (kW, negative), venting
+    basic_air_change (h-1), ventilation supply (m3/s). Other fields of the component, the control
+    (e.g. set_point) and for people the person type (person_heat in kW, person_co2 in l/h) or
+    people_type (an existing PEOPLE) can be given too; write TAG/field when a name is ambiguous.
+    Without person fields the model's own person type is used, else BSim 8.26's standard person
+    (100 W). Time: people, equipment, lighting, venting, ventilation run Mon-Fri 8-17 (hours 9-17,
+    hour n = (n-1):00-n:00), the rest all year; set the room type's usage time with
+    hours/days/months/weeks. profile: day profile for people/equipment/infiltration, e.g.
+    '100%9-12 50%13 100%14-17'. Refused when the zone already has a complete system of the kind
+    (change that with set_value, or also_if_present=true for a second one). Ask the user for the
+    values (room type, number of people, loads) before calling; do not guess them."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        b, out = SYS.add_system(m, zone, kind, values, hours=hours, days=days, months=months, weeks=weeks,
+                                profile=profile, name=name, also_if_present=also_if_present)
+        saved, issues, _ = _save_structural(source, m, output_path, b.added, b.removed, b.fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
+            **({"validation": issues[:10]} if issues else {}),
+            "next": "check_model or run_simulation on the new file; change values with set_value or set_schedule"}
 
 
 @tool("write", "Fjern objekt (kopi)")

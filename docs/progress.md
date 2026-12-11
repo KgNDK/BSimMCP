@@ -267,3 +267,22 @@ Plan i `docs/plan-v0.5.1.md`, detaljer i `docs/ifc-drawings.md`. Lavet på grene
   - Sessionsloggen gemmer kun antallet af billeder i et svar, ikke billedernes data.
 - **Skill og instruktioner:** `bsim-modelling` og serverens instruktioner nævner arbejdsgangen. Rumtyper kan foreslås ud fra IFC's anvendelse eller tegningens rumnavne og bekræftes af brugeren.
 - **Tests:** 249 grønne med BSimCLI 8.26.12.1.
+
+### add_system (2026-12-11)
+- **Problem:** Agenten kunne ikke sætte et system på en zone, som ikke allerede havde et. Den svarede "Persontypen og udstyret findes ikke i modellen endnu, så de skal oprettes i BSim". `copy_object` kræver et objekt at kopiere. I en ny BSim 8.26-model er alle systemer tomme, inaktive pladsholdere (`has_component = $`), og en model kan helt mangle PEOPLE.
+- **Nyt værktøj:** `add_system(path, zone, kind, values, hours, days, months, weeks, profile, name, also_if_present)`, i alt 44 værktøjer.
+  - Laver komponent, kontrol, tidsdefinition og for personer en persontype (`adapter/systems.py`).
+  - Fylder en pladsholder ud og slår den til, ellers lægges et nyt SYSTEM på zonen.
+  - Typer: personer, udstyr, lys, infiltration, varme, køling, udluftning og ventilation (med indblæsnings- og udsugningsventilator og varmegenvinding).
+  - Ikke med: blanding, fugt, solafskærmning, skodder, vinduesåbning, gulvvarme og varmepumpe.
+- **Skabeloner:** Feltrækkefølgen er fra BSim 8.26's `_p[]`-lister (DISMDL/CMPCTL2.h, SYST.h). Har modellen allerede objekter af typen, bruges deres feltliste, så en ældre model forbliver ensartet (`validate_model`).
+  - Persontypen er den, BSim 8.26 selv laver: 100 W, 0,06 kg/h, 20,4 l/h CO₂ og 41 W latent. Findes der en i modellen, genbruges den.
+  - Køling styres af HEATING_CTRL med `min_power = max_power` (fuld effekt uanset udetemperatur) og sætpunkt 26 °C.
+- **Hovedværdien skal gives:** antal personer, kW, luftskifte eller m³/s. Agenten skal ikke gætte den.
+- **Brugstid:** Standard er man–fre 8–17. Varme, køling og infiltration kører hele året. En ens tidsdefinition genbruges.
+- **Reparation:** Et personsystem uden persontype (`people_type = $`, fx Office2) får en persontype. Resten ændres ikke.
+- **Verificeret med BSimCLI 8.26.12.1:** Alle otte typer er tilføjet Testroom (begge formater) og kørt.
+  - qPeople = 2 × (100 + 41) W, og udstyr og lys giver deres kW.
+  - Kølingen når −1,5 kW og er slukket under sætpunktet.
+  - CO₂ stiger, og ventilation, udluftning og infiltration giver varmetab.
+- **Hints:** `check_model`'s rettelsesforslag, serverens instruktioner og skillene `bsim-modelling` og `bsim-tjek` peger nu på `add_system`. Skillene siger, at intet skal oprettes i BSim.

@@ -36,6 +36,7 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Anden opbygning (U-værdi) | `search_constructions(path, "21.10")`, `set_construction(path, "21.10.12", from_element="21.10.04")` |
 | Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
 | Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
+| Zonen mangler et system (personer, udstyr, lys, infiltration, varme, køling, udluftning, ventilation) | `add_system(path, zone, kind, values)` |
 | Ekstra system eller skema | `copy_object(path, id, changes, attach_to, deep)` |
 | Fjern et system eller skema | `remove_object(path, id)` |
 | Hvad blev ændret? | `diff_models(original, kopi)` |
@@ -155,6 +156,29 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
   første kalenderår. En fyringssæson over nytår skal deles i to kørsler, eller hele året skal
   simuleres.
 - Skifter året, flytter ugedage og BSim-uger, og dermed skemaerne.
+
+## Tilføj et system
+
+- `add_system` laver et helt system i en zone: komponent, kontrol, tidsdefinition og for
+  personer også persontypen. Intet skal oprettes i BSim først. Sig aldrig til brugeren, at et
+  system eller en persontype skal laves i BSim.
+- En ny model fra BSim 8.26 har alle systemer som tomme, inaktive pladsholdere
+  (`has_component = $`). `add_system` fylder pladsholderen ud og slår den til.
+- Hovedværdien skal med i `values`, og den skal komme fra brugeren eller vejledningen.
+  Gæt den ikke:
+  - personer: `number_of_people` (antal i zonen)
+  - udstyr: `heat_load` (kW for hele zonen)
+  - lys: `general` (kW for hele zonen)
+  - infiltration og udluftning: `basic_air_change` (h⁻¹)
+  - varme: `max_power` (kW)
+  - køling: `max_power` (kW, negativ)
+  - ventilation: `supply` (m³/s)
+- Brugstid er som standard man–fre 8–17 (`hours="9-17"`, `days="1-5"`). Varme, køling og
+  infiltration kører hele året. Sæt rumtypens brugstid med `hours`/`days` og evt. en dagprofil
+  med `profile`.
+- Har zonen allerede et personsystem uden persontype (`people_type = $`), giver
+  `add_system(kind="people")` det en persontype og ændrer ikke resten.
+- Svaret viser alle felter og standardværdier (`defaults_used`). Vis dem for brugeren.
 
 ## Kopiér og fjern objekter
 

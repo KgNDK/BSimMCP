@@ -198,6 +198,7 @@ Revit (`.rvt`) og DWG kan ikke læses direkte. Eksportér IFC fra Revit, og udsk
 | `set_construction` | Ny opbygning til vægge, tage eller gulve. Tykkelse, R og U regnes som i BSim |
 | `set_weather` | Ny vejrfil. Placeringen (LOCATION) opdateres som i BSim's GUI |
 | `set_period` | Simuleringsperioden (inden for ét år) |
+| `add_system` | Tilføjer et system (personer, udstyr, lys, infiltration, varme, køling, udluftning, ventilation) til en zone med komponent, kontrol, tid og persontype. Fylder BSim 8.26's tomme pladsholdere ud |
 | `copy_object` | Kopierer et system, skema, en kontrol eller komponent, evt. med egne underobjekter |
 | `remove_object` | Fjerner et system eller skema inkl. de dele, intet andet bruger |
 
