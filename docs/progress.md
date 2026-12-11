@@ -268,6 +268,9 @@ Plan i `docs/plan-v0.5.1.md`, detaljer i `docs/ifc-drawings.md`. Lavet på grene
 - **Skill og instruktioner:** `bsim-modelling` og serverens instruktioner nævner arbejdsgangen. Rumtyper kan foreslås ud fra IFC's anvendelse eller tegningens rumnavne og bekræftes af brugeren.
 - **Tests:** 249 grønne med BSimCLI 8.26.12.1.
 
+## Version 0.5.2 (2026-12-11) – alle systemer, styringer og ugeplaner
+Lavet på grenen `v0.5.1`, så `main` og `v0.5.0` forbliver frosset til evalueringen. 359 tests grønne med BSimCLI 8.26.12.1.
+
 ### add_system (2026-12-11)
 - **Problem:** Agenten kunne ikke sætte et system på en zone, som ikke allerede havde et. Den svarede "Persontypen og udstyret findes ikke i modellen endnu, så de skal oprettes i BSim". `copy_object` kræver et objekt at kopiere. I en ny BSim 8.26-model er alle systemer tomme, inaktive pladsholdere (`has_component = $`), og en model kan helt mangle PEOPLE.
 - **Nyt værktøj:** `add_system(path, zone, kind, values, hours, days, months, weeks, profile, name, also_if_present)`, i alt 44 værktøjer.
