@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import base64
 import functools
 import inspect
 from typing import Annotated, Any
@@ -22,10 +23,13 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import BaseModel, Field
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from bsim_mcp import schemas as SC
 from bsim_mcp.adapter import checks, cli, guidelines, variables
+from bsim_mcp.adapter import drawings as DR
+from bsim_mcp.adapter import ifc as IFC
+from bsim_mcp.adapter import systems as SYS
 from bsim_mcp.adapter import variation as pv
 from bsim_mcp.adapter.model import Model, ModelError, decode_options, diff, next_version_path
 from bsim_mcp.adapter.results import (DEFAULT_THRESHOLDS, ResultsError, export_csv, read_results, series,
@@ -45,6 +49,12 @@ BSimCLI on Windows. Always work from the model's full path.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
 - u_value cannot be set; change the build-up (search_constructions + set_construction).
+- Every BSim system can be made with add_system (zone systems, and shading/shutters on windows),
+  person type, fans etc. included, also into BSim's empty placeholders; set_control switches an
+  existing system to any control BSim accepts; set_week_schedule gives a system a whole week plan
+  (periods with their own time and profile/control) in one call. Nothing has to be made in BSim first.
+- Project basis: read_ifc / compare_ifc for an IFC model (Revit: export IFC), read_drawing for PDF
+  floor plans (page images + text, scale and room areas). The plugin cannot draw geometry.
 - Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
   (months OR weeks) match; the first matching schedule wins.
 - Long runs continue in the background: poll get_simulation_status / get_variation_status /
@@ -121,6 +131,9 @@ def log_call(tool_name: str, kwargs: dict, started: datetime, seconds: float, ou
             cancelled = isinstance(exc, anyio.get_cancelled_exc_class())
             line.update(ok=False, error=("cancelled" if cancelled else f"{type(exc).__name__}: {exc}")[:500])
         else:
+            if isinstance(out, CallToolResult):  # a reply with images: log its data, not the pictures
+                line["images"] = sum(1 for c in out.content if isinstance(c, ImageContent))
+                out = out.structured_content
             failed = isinstance(out, dict) and out.get("ok") is False
             line["ok"] = not failed
             if failed:
@@ -696,6 +709,130 @@ def copy_object(path: str, id: str, changes: dict[str, str] | None = None, attac
             "of": m.label(src), **({"also_copied": sorted(m.label(m.by_rid(r)) for r in new - {el.get("rid")})}
                                   if len(new) > 1 else {}), "attached_to": [f"{m.label(m.by_rid(r))}/{f}" for r, f in attach],
             "next": "set_value on the copy's fields (reference " + el.get("rid") + "), then run_simulation"}
+
+
+@tool("write", "Tilføj system (kopi)")
+def add_system(path: str, zone: str, kind: str, values: dict[str, Any] | None = None, control: str | None = None,
+               hours: str | None = None, days: str | None = None, months: str | None = None,
+               weeks: str | None = None, profile: str | None = None, name: str | None = None,
+               also_if_present: bool = False, output_path: str | None = None) -> dict:
+    """Add a system in a COPY of the model (new file as set_value), with everything it needs:
+    component, control, time definition, and parts (person type, fans, heat-pump units, floor-heating
+    water data). Fills BSim 8.26's empty placeholders (a system with no component) and switches them
+    on. Nothing has to be made in BSim first.
+    kind and the main value(s) in values, which must come from the user or a guideline, never a guess:
+    people number_of_people (persons in the zone); equipment heat_load (kW for the zone); lighting
+    general (kW for the zone); infiltration basic_air_change (h-1); heating max_power (kW) +
+    set_point; cooling max_power (kW, negative) + set_point; venting basic_air_change (h-1, natvent
+    1-5 = natural ventilation through the windows' a_frac); ventilation supply (m3/s, both fans);
+    mixing air_flow (m3/s) + air_source (zone); moisture load (kg/h) or evap_model 1/2 + water
+    (construction); floor_heating destination (floor/ceiling construction of the zone) + layer (>= 1);
+    heat_pump nom_eff (kW) + nom_cop; shading and shutter need none.
+    zone: the zone (or a room in it); for shading and shutter a window (WINDOOR), or a zone = every
+    external window of it.
+    control: the control type, default the first: lighting light|daylight; heating thermostat|floor
+    (FLOOR_HEAT_CTRL, needs destination); cooling thermostat|fan_coil; ventilation
+    zone_temp|inlet|vav|vav2|moisture|night_cool|rac|nvvk; shading shading|sensor|blind|glare
+    (blind/glare need REF_POINTs from BSim's daylight calculation). Refused choices list the options.
+    values may also set any other field of the component, control or parts; write role/field when a
+    name is ambiguous (has_output_fan/pressure_rise, cool_data/set_point, dhw/nom_cop) or TAG/field.
+    Time: people, equipment, lighting, venting, ventilation Mon-Fri 8-17 (hours 9-17, hour n =
+    (n-1):00-n:00), the rest all year; set the room type's with hours/days/months/weeks. profile: day
+    profile ('100%9-12 50%13 100%14-17') for people, equipment, infiltration, moisture, heat pump and
+    mixing. Refused when the zone/window already has a complete system of the kind (use set_value /
+    set_control; also_if_present=true for a second one in a zone). A people system without person
+    type gets one. Window opening (WINREG) is not simulated by BSim: use venting with natvent."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        b, out = SYS.add_system(m, zone, kind, values, control=control, hours=hours, days=days, months=months,
+                                weeks=weeks, profile=profile, name=name, also_if_present=also_if_present)
+        saved, issues, _ = _save_structural(source, m, output_path, b.added, b.removed, b.fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
+            **({"validation": issues[:10]} if issues else {}),
+            "next": "check_model or run_simulation on the new file; change values with set_value, the control "
+                    "with set_control, the time with set_schedule"}
+
+
+@tool("write", "Skift styring (kopi)")
+def set_control(path: str, system: str, control: str | None = None, values: dict[str, Any] | None = None,
+                schedule: int = 1, new_schedule: bool = False, hours: str | None = None, days: str | None = None,
+                months: str | None = None, weeks: str | None = None, profile: str | None = None,
+                output_path: str | None = None) -> dict:
+    """Give an existing system a new control in a COPY of the model (new file as set_value): any
+    control BSim accepts for the system, e.g. ventilation zone_temp -> vav (CO2 with co2_set_point),
+    night_cool, inlet, moisture, rac, nvvk, vav2; heating thermostat -> floor; cooling -> fan_coil;
+    lighting -> daylight; shading -> sensor/blind/glare. system: '#n' or a unique SYSTEM name.
+    control: the type (as add_system); omitted = a new control of the current type with the given
+    values. schedule: which of the system's schedules (1 = first) gets it; its time is kept.
+    new_schedule=true instead adds a schedule FIRST with its own time (hours/days/months/weeks) and
+    this control, e.g. night cooling at night or a heating set-back; BSim uses the first schedule
+    that matches an hour. A schedule shared with another system is copied first."""
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        b, out = SYS.set_control(m, system, control, values, schedule=schedule, new_schedule=new_schedule,
+                                 hours=hours, days=days, months=months, weeks=weeks, profile=profile)
+        saved, issues, _ = _save_structural(source, m, output_path, b.added, b.removed, b.fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
+            **({"validation": issues[:10]} if issues else {}),
+            "next": "run_simulation on the new file; describe_schedules shows when each control applies"}
+
+
+@tool("write", "Ugeplan for system (kopi)")
+def set_week_schedule(path: str, system: str, periods: list[dict[str, Any]], close_weeks: str | None = None,
+                      output_path: str | None = None) -> dict:
+    """Give ONE system a whole week plan in one go, in a COPY of the model (new file as set_value).
+    It replaces all the system's schedules with the periods, in order. BSim uses the FIRST period
+    whose time matches an hour, so put exceptions (Saturday, night set-back, summer) before the
+    general rule. Hours that no period covers are off. system: '#n' or a unique SYSTEM name.
+    periods: a list where each period has:
+    - time: hours, days, months, weeks as BSim lists. Hour n = (n-1):00-n:00, so 08-17 is '9-17';
+      day 1 = Monday. Each is all if left out; weeks without months = only those weeks;
+    - profile: a day profile such as '100%9-12 50%13 100%14-17', for people, equipment,
+      infiltration, moisture and heat pump;
+    - control and/or values: a control (as add_system) and its values, e.g. heating
+      {"values": {"set_point": 17}}. Without control the system's present control type is kept,
+      and its values are the starting point;
+    - nothing but a time: the system's present control.
+    Example (people, office): [{"days": "1-5", "hours": "9-17", "profile": "100%9-12 50%13 100%14-17"},
+    {"days": "6", "hours": "11-15", "profile": "50%11-15"}].
+    Example (heating with night set-back): [{"hours": "1-6 23-24", "values": {"set_point": 17}},
+    {"values": {"set_point": 21}}].
+    close_weeks: e.g. '28-31' then switches the system off in those BSim weeks (holiday).
+    Old schedules, controls and times nothing else uses are removed. Returns the hours per year
+    of each period and a note when a period never runs."""
+    from bsim_mcp.adapter import schedule_tools as st
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        year = st.simulation_year(m)
+        hrs = st.year_hours(year)
+        s0 = SYS._system_of(m, system)[0]
+        before = st.system_summary(m, s0, hrs)
+        b, out = SYS.set_week_schedule(m, system, periods)
+        added, fields = set(b.added), set(b.fields)
+        if close_weeks:
+            ed = st.Editor(m)
+            out["closed"] = st.weeks_as_dates(year, close_weeks)
+            out["schedules_changed"] = ed.close_weeks(s0, close_weeks, year)
+            added |= ed.added
+            fields |= {f for f in ed.fields if f[0] not in added}
+            for line, n in zip(out["periods"], SYS._hours_per_period(m, m.refs(s0, "has_schedule"))):
+                line["hours_per_year"] = n
+        after = st.system_summary(m, s0, hrs)
+        saved, issues, _ = _save_structural(source, m, output_path, added, b.removed, fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    pick = lambda d: {k: d[k] for k in ("schedules", "hours_on", "full_load_hours") if k in d}
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
+            "before": pick(before), "after": pick(after),
+            **({"validation": issues[:10]} if issues else {}),
+            "next": "describe_schedules(system=...) shows the week hour by hour; then run_simulation"}
 
 
 @tool("write", "Fjern objekt (kopi)")
@@ -1282,6 +1419,106 @@ def make_report(run_dir: str, room_types: dict[str, str] | None = None, klasse: 
 
 
 # ---- stop ---------------------------------------------------------------------------------------
+
+# ---- IFC and floor plans --------------------------------------------------------------------------
+
+@tool("read", "Læs IFC-model")
+def read_ifc(path: str) -> dict:
+    """Overview of an IFC building model (.ifc/.ifczip, IFC2X3/IFC4) as a basis for building or
+    checking a BSim model: storeys, spaces (name, long name/use, floor area, volume), external
+    windows and doors by orientation (N, NØ, Ø, ... from the geometry and true north), and the
+    constructions of walls, roofs and slabs by type (external or not, U-value, material layers with
+    thickness, area). Values come from the IFC's quantity and property sets when present, else from
+    the geometry. Revit (.rvt) cannot be read: export IFC from Revit. Details: ifc_spaces,
+    ifc_element; comparison with a BSim model: compare_ifc."""
+    try:
+        f = IFC.open_ifc(path)
+        return {"ok": True, **IFC.overview(f, Path(path).expanduser())}
+    except IFC.IfcError as e:
+        return _error(e)
+
+
+@tool("read", "IFC-rum")
+def ifc_spaces(path: str) -> dict:
+    """Every IfcSpace of an IFC file with GlobalId, name, long name, storey, use (OccupancyType),
+    floor area, height and volume, and where each value came from (quantity set or geometry).
+    Use the use/long name to suggest room types for check_model (ask the user to confirm)."""
+    try:
+        return {"ok": True, "spaces": IFC.spaces(IFC.open_ifc(path))}
+    except IFC.IfcError as e:
+        return _error(e)
+
+
+@tool("read", "IFC-element")
+def ifc_element(path: str, id: str) -> dict:
+    """One IFC element by GlobalId, step id ('#123') or name (a space's long name also works):
+    class, type, storey, material layers and all property and quantity sets (e.g. U-value,
+    g-value, IsExternal, areas)."""
+    try:
+        found = IFC.element(IFC.open_ifc(path), id)
+    except IFC.IfcError as e:
+        return _error(e)
+    if not found:
+        return _error(ValueError(f"No element with GlobalId, #id or name '{id}'"))
+    return {"ok": True, "count": len(found), "elements": found}
+
+
+@tool("read", "Sammenlign BSim-model med IFC")
+def compare_ifc(path: str, ifc_path: str, mapping: dict[str, str] | None = None, tolerance_pct: float = 5) -> dict:
+    """Compare a BSim model with the IFC model of the building, to find where the BSim model does
+    not match the design: per room floor area and volume (BSim room vs IfcSpace), and per
+    construction category (external wall, roof, floor to ground, external windows/doors) total
+    area and U-values. Rooms are paired by equal name (BSim room or zone id = IfcSpace name or long
+    name) unless mapping gives {"<BSim room or zone id>": "<IfcSpace name, long name or GlobalId>"}.
+    Differences above tolerance_pct are listed in 'afviger'. Areas are not defined the same way
+    everywhere: BSim floor areas are inside the room's inner shell and wall areas may include
+    windows, so a few percent is normal; a large difference is a sign of an error."""
+    try:
+        m = _load(path)
+        f = IFC.open_ifc(ifc_path)
+        out = IFC.compare(m, f, mapping, tolerance_pct)
+    except (ModelError, IFC.IfcError) as e:
+        return _error(e)
+    out["ok"] = True
+    if not out["rooms"]:
+        out["next"] = ("No room was paired: give mapping, e.g. {\"Room1\": \"1.01\"} (list_zones for BSim rooms, "
+                       "ifc_spaces for IFC names)")
+    return out
+
+
+def read_drawing(path: str, pages: str | None = None, region: list[float] | None = None,
+                 max_px: int = DR.DEFAULT_MAX_PX, output_dir: str | None = None) -> dict:
+    """Read a floor plan or other drawing (PDF, or an image: PNG, JPG, TIF) so you can see it.
+    Each page comes back as an image, and from a vector PDF also its text with positions (mm from
+    the top left), the scale (e.g. 1:100) and the room labels with their areas ('Kontor 1.12',
+    19.6 m²), which are exact. pages: '1', '2-3' or '1,4' (at most 4 per call; default the first
+    pages). region: [x0, y0, x1, y1] as fractions of the page from the top left, to zoom in on a
+    part for a sharper image, e.g. [0.5, 0, 1, 0.5] for the top right quarter. max_px: longest
+    image edge (default 1568). The images are also saved as PNG in output_dir (default a folder
+    '<name>_sider' next to the drawing). Use the room areas and names to check or build the BSim
+    model (compare with list_zones); measure from the image only as a rough check."""
+    try:
+        return {"ok": True, **DR.read(path, pages, region, max_px, output_dir)}
+    except (DR.DrawingError, OSError, ValueError) as e:
+        return _error(e)
+
+
+def _read_drawing_mcp(path: str, pages: str | None = None, region: list[float] | None = None,
+                      max_px: int = DR.DEFAULT_MAX_PX, output_dir: str | None = None):
+    """The same, with the page images attached to the reply so Claude can look at them."""
+    out = read_drawing(path, pages, region, max_px, output_dir)
+    if not out.get("ok"):
+        return out
+    content = [TextContent(type="text", text=json.dumps(out, ensure_ascii=False, indent=1))]
+    for pg in out["pages"]:
+        data = Path(pg["image"]).read_bytes()
+        content.append(ImageContent(type="image", data=base64.b64encode(data).decode("ascii"), mime_type="image/png"))
+    return CallToolResult(content=content, structured_content=out)
+
+
+_read_drawing_mcp.__doc__ = read_drawing.__doc__
+tool("write", "Læs plantegning", name="read_drawing")(_read_drawing_mcp)
+
 
 @tool("stop", "Stop kørsel")
 def stop(folder: str) -> dict:

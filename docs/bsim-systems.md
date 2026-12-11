@@ -114,7 +114,7 @@ Flere udstyrssystemer: varmen summeres (qc/qs `+=`). Udskriftsstørrelsen `aapp`
 | LIGHTING | task | kW | **pr. zone** | Arbejdspladsbelysning. Altid tændt, når en TIME_DEFINITION matcher. Påvirkes **ikke** af faktor eller %. 50 % konvektion, 50 % stråling. | CMPCTL2.cpp:411; SIMREG.CPP:1088-1096, 1168-1176; DisMdl.rc:519 |
 | LIGHTING | general | kW | **pr. zone** | Almenbelysning. Med LIGHT_CTRL: `factor × general`, når solindfaldet er under grænsen. Med DAYLIGHT_CTRL: `general × LightEff(f)`. | CMPCTL2.cpp:412; SIMREG.CPP:1099-1105, 1178-1220; DisMdl.rc:525 |
 | LIGHTING | general_lux | lux | – | Belysningsstyrke ved fuld almenbelysning. Bruges kun af dagslysstyring. | CMPCTL2.cpp:413; SIMREG.CPP:1188-1198 |
-| LIGHTING | light_type | int | – | Kurve for effekt mod lys (0 = default-formel, 1 = alternativ). Glødelampe eller lysstofrør: mapningen er UNCONFIRMED. | CMPCTL2.cpp:414; SIMREG.CPP:1143-1161 |
+| LIGHTING | light_type | int | – | Kurve for effekt mod lys: 0 = glødelampe, 1 = lysstofrør (GUI-standard 1). | CMPCTL2.cpp:414; SIMREG.CPP:1143-1161; DisMdl.rc (spec_misc.json) |
 | LIGHTING | daylight_limit | kW (totalt solindfald i zonen) | pr. zone | Almenbelysningen er tændt, når solindfaldet er under grænsen. LIGHT_CTRL.solar_limit tilsidesætter den, hvis den er over 0. | CMPCTL2.cpp:415; SIMREG.CPP:1099-1100 |
 | LIGHTING | exhaust_part | – (0-1) | – | Andel af almenbelysningen, der går direkte til udsugningen. Gælder kun, når ventilationen har udsugning. | CMPCTL2.cpp:416; SIMREG.CPP:1107-1113 |
 | LIGHT_CTRL | factor | – | – | Ganges på `general`, ikke på `task`. | CMPCTL2.cpp:439; SIMREG.CPP:1100 |
@@ -145,7 +145,8 @@ desuden øge infiltrationen for at udligne luftbalancen (help: systems_infiltrat
 | VENTING | temp_factor / temp_power | h⁻¹/K^tp, – | – | Termisk drivkraft. | CMPCTL2.cpp:268-269; SIMREG.CPP:996-997 |
 | VENTING | wind_factor | h⁻¹/(m/s) | – | Vindbidrag. | CMPCTL2.cpp:270; SIMREG.CPP:983 |
 | VENTING | max_air_change | h⁻¹ | – | Loft. Ganges ikke med factor. | CMPCTL2.cpp:271; SIMREG.CPP:966, 1005-1006 |
-| VENTING | natvent, max_wind, has_venting_geometry | int, m/s, #ref | – | Naturlig ventilation med geometri (RegNatVnt, NatVent.cpp). Detaljer UNCONFIRMED. | CMPCTL2.cpp:272-274; SIMREG.CPP:913; SIMBUILD.CPP:224-231 |
+| VENTING | natvent | int | – | 0 = empirisk model (basic_air_change, temp_factor, wind_factor). 1-5 = naturlig ventilation gennem vinduernes åbning (WINDOOR `a_frac`, standard 0 = lukket): 1 = type ud fra zonens geometri, 2 = ensidig, 3 = tværventilation, 4 = kombineret i to niveauer, 5 = kombineret. Den naturlige model bruger kun max_air_change × factor som loft og max_wind som grænse. | SIMBUILD.CPP:217-232; SIMWIN.CPP:185; NatVent.cpp |
+| VENTING | has_venting_geometry | #ref | – | Læses ikke af simuleringen. Det er kun en hjælp i GUI'en, som beregner temp_factor (VENTING.CPP:418-440). Skriv `$`. PRESSURE_COEFF og CP_REF hører til ventilerede hulrum i fugtberegnede konstruktioner, ikke til udluftning (Moist.cpp:123-160). | |
 | VENTING | sensor | #ref THERMAL_ZONE | – | Følerzone (default: zonen selv). | CMPCTL2.cpp:275; SIMREG.CPP:971-974 |
 | VENTING_CTRL | set_point | °C (operativ, følerzone) | – | Udluftning starter, når top > set_point og top > t_ude. Reguleres ned mod set_point. | CMPCTL2.cpp:341; SIMREG.CPP:976-1025 |
 | VENTING_CTRL | factor | – | – | Ganges på det beregnede luftskifte (`ar *= factor`, loftet er max_air_change). | CMPCTL2.cpp:342; SIMREG.CPP:1005, 936 |
@@ -219,8 +220,37 @@ periode er altså `set_point` fra HEATING_CTRL i den første matchende SCHEDULE.
 ### HEAT_PUMP (HeatPumpSys) – kort
 Felterne er `has_type` (enum), `heating` og `dhw` (#ref HP_CMP med nom_eff, nom_cop, ...),
 se CMPCTL2.cpp:1236-1245 og CMPCTL2.h:2266. I zonen gemmes kun `hpSys`
-(SIMREG.CPP:205-207). Systemet giver ingen direkte intern belastning. Resten af
-PackCalc-koblingen er UNCONFIRMED.
+(SIMREG.CPP:205-207). Systemet giver ingen direkte intern belastning.
+
+- **Det er kun en efterberegning.** Efter hver time beregner HeatPump.cpp:70-153 varmepumpens varme
+  (`qHeatPump`) og el (`qHeatPumpEl`) ud fra zonens allerede beregnede varmebehov. Zonens
+  temperaturer ændres ikke.
+- **Kontrol:** DAY_PROFILE.
+- **Varmt vand:** Behovet er kodet til 0 (HeatPump.cpp:81), så `dhw`-enheden gør i praksis intet.
+- **Krav:** Ethvert varmepumpesystem kræver `DIS_PROJECT/has_design_parm` (DESIGN_PARM med ti, tu, tg
+  og n; GUI-standard 20 / −12 / 10 / 0,17, DISVIEW/DEFAULT.CPP:388-396). Ellers stopper kørslen med
+  "Default Heatloss Parameters is missing" (SIMBUILD.CPP:1394-1428).
+- **`central`:** `central` på HEATING og COOLING kobler til den eksterne PackCalc-DLL, ikke til
+  varmepumpen.
+
+### Gulvvarme og -køling (FLOOR_HT, `.FLOORHT_SYS.`) og FLOOR_HEAT_CTRL
+- **FLOOR_HT** har felterne `id, max_area, size1, size2, pipe_dist, pipe_ext_diam, pipe_wall_thick,
+  pipe_wall_thc, layer, has_pipe_surf_type (.OTHER_TYPE./.G_TYPE.), destination` (CMPCTL2.h:1930).
+  - Modellerne i BSimFht/Models bruger et gammelt skema (`pipe_int_diam`, `.SNAKE.`).
+  - `destination` er den konstruktion i zonen, rørene ligger i.
+  - `layer` tælles fra zonens side, og rørene ligger mellem lag `layer-1` og `layer`. Lag 1 til
+    antal lag − 1 er gyldige; ellers stopper kørslen med "Missing Destination"
+    (SIMZONE.CPP:327-347).
+  - Kræver BSimFht.dll.
+- **FLOOR_HT_CTRL** er `id, has_mode, heat_data, cool_data, zone_sensor`.
+  - Vandets kurver ligger i to FHT_DATA-objekter. Begge skal findes (SIMZONE.CPP:304-321).
+  - `has_mode` og `zone_sensor` læses ikke af BSimCLI.
+- **FLOOR_HEAT_CTRL** på et HEAT_SYS lægger varmen i et lag af `destination`. Med `layer` ≤ 0
+  stråler den fra overfladen. Med negativ `max_power` køler den, og `max_surf_temp` er da den
+  laveste overfladetemperatur (TSBI5/FloorHt.cpp:43-78).
+- **FAN_COIL_CTRL** på et COOL_SYS tænder over `set_point` (operativ). Effekten skaleres med
+  zonens lufttemperatur mellem `temp_coil` og `design_temp` (SIMREG.CPP:604-660).
+  Byggetrinnet tjekker den ikke.
 
 ## 3. Hvilken kontrol hører til hvilket system
 | System (komponent) | Forventet has_control-type | Kilde |
@@ -278,8 +308,8 @@ følgende:
   intervaltegn). Negativ profil fås kun via id-præfikset `@!-` (SYST.cpp:461, 599).
 - Mandag = 1 kommer fra hjælpen. Kalenderen (`wDay`) bruger `week1` (første mandag?). Hvilken
   dag der er 1, er kun bekræftet via help, ikke i koden: UNCONFIRMED (SIT2.cpp:153-167).
-- Enheden på `inlet_air_hum` (kg/kg eller g/kg) er UNCONFIRMED. Det samme gælder mapningen
-  glødelampe/lysstofrør for `light_type` 0 og 1.
+- Enheden på `inlet_air_hum` er kg/kg (ZONE_TEMP_CTRL-standarden er 0,007). GUI'ens 0,07 på
+  INLET, VAV, VAV2 og NIGHT_COOL er sandsynligvis en tastefejl.
 
 ## 7. CO₂ ude (SITE/co2)
 
@@ -288,3 +318,50 @@ Udeniveauet for CO₂ er `SITE/co2` i ppm. Er værdien 0 eller mangler den, brug
 350 ppm. Det er rettet fra 7.23, så nye modeller lavet i 8.26 bruger 400 ppm. En gammel model, der gemmes i
 en ny version, beholder dog 350, fx `examples/Testroom_8.26.12.1.bsimxml` og `Office2.disxml`.
 `check_model` advarer, og `check_results` bruger modellens eget udeniveau.
+
+## 8. Alle systemer og styringer (add_system og set_control)
+
+Kortlagt fra kildekoden i december 2026. Felter, standardværdier og fil:linje for hvert objekt
+ligger i `docs/reference/bsim-systems-spec/*.json`, og kataloget er
+`server/bsim_mcp/adapter/system_catalog.py`. Hver kombination af system og styring er kørt med
+BSimCLI 8.26.12.1 (`tests/test_systems.py::test_real_run`).
+
+| System | Sidder på | Styringer, som simuleringen accepterer (først = standard) | Skal angives |
+|---|---|---|---|
+| Personer `.PEOP_SYS.` | zone | DAY_PROFILE | number_of_people |
+| Udstyr `.EQUIP_SYS.` | zone | DAY_PROFILE | heat_load (kW) |
+| Infiltration `.INFILT_SYS.` | zone | DAY_PROFILE | basic_air_change |
+| Fugt `.MOISTURE_SYS.` | zone | DAY_PROFILE | load (kg/h), eller evap_model 1/2 + water |
+| Belysning `.LIGHT_SYS.` | zone | LIGHT_CTRL, DAYLIGHT_CTRL | general (kW) |
+| Opvarmning `.HEAT_SYS.` | zone | HEATING_CTRL, FLOOR_HEAT_CTRL | max_power, set_point (+ destination) |
+| Køling `.COOL_SYS.` | zone | HEATING_CTRL, FAN_COIL_CTRL | max_power (negativ), set_point |
+| Udluftning `.VENTING_SYS.` | zone | VENTING_CTRL | basic_air_change |
+| Ventilation `.VENTILATION_SYS.` | zone | ZONE_TEMP_CTRL, INLET_CTRL, VAV_CTRL, VAV2_CTRL, MOISTURE_CTRL, NIGHT_COOL_CTRL, RAC_CTRL, NVVK_CTRL | supply (m³/s), RAC også min_supply_ratio |
+| Blanding `.MIX_SYS.` | zone | MIXING_CTRL (+ valgfri DAY_PROFILE) | air_flow, air_source |
+| Gulvvarme/-køling `.FLOORHT_SYS.` | zone | FLOOR_HT_CTRL (+ 2 FHT_DATA) | destination, layer ≥ 1 |
+| Varmepumpe `.HEAT_PUMP_SYS.` | zone | DAY_PROFILE | nom_eff, nom_cop |
+| Solafskærmning `.SHADING_SYS.` | vindue | SHADING_CTRL, SENSOR_CTRL, BLIND_CTRL, GLARE_CTRL | – |
+| Skodder `.SHUTTER_SYS.` | vindue | TEMP_CTRL | – |
+| Vinduesregulering `.WINREG_SYS.` | vindue | – | bruges ikke af simuleringen |
+
+- **Hvor systemerne skal sidde:** Vinduessystemer virker kun i `WINDOOR/has_service`
+  (SIMBUILD.CPP:975-993, 1553-1568). Lagt på en zone bliver de kontrolleret, men aldrig brugt.
+  GUI'en tillader ét system af hver type pr. vindue.
+- **Forkert styringstype:** Personer, udstyr, infiltration, fugt, varmepumpe, blanding,
+  udluftning, skodder og gulvvarme læser styringen uden at tjekke typen, så en forkert type giver
+  udefineret opførsel. Varme, køling, lys, ventilation og solafskærmning skifter på typen.
+  Ukendte typer ignoreres uden fejl, og på lys giver det intet lys den time.
+- **`.WINREG_SYS.`:** TSBI5 bruger det ikke. Vinduesåbning simuleres som udluftning med
+  `natvent` 1-5 og vinduernes `a_frac`.
+- **Dagslysfaktorer:**
+  - DAYLIGHT_CTRL kræver et udvendigt vindue i zonen med `sf1`-`sf3` > 0 (SIMZONE.CPP:436-459).
+  - BLIND_CTRL og GLARE_CTRL kræver REF_POINT med en SOLAR_LIGHT_FACTOR for vinduet
+    (SIMWIN.CPP:523-582).
+  - BSim's dagslysberegning skriver dem.
+- **RAC_CTRL:** Indblæsningen er `min_supply_ratio` × `supply` (SIMREG.CPP:1321). GUI'ens
+  standard 0 giver ingen luft.
+- **Nye objekter fra GUI'en er ugyldige:** TIME_DEFINITION (tom måned og uge) og DAY_PROFILE
+  (tom `hour`) får BSim til at stoppe. `add_system` skriver derfor altid gyldige værdier.
+- **Eksempelmodeller med fejl:** 78 af 99 VENTILATION-objekter i BSim's eksempelmodeller peger
+  på forkerte objekttyper (fx Office2's `has_input_fan` → RECOVERING_UNIT). Brug
+  Tests/Models/TestroomVentilation eller Office2Co2 som forlæg.

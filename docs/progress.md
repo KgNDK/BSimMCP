@@ -253,3 +253,79 @@ Planen ligger i `docs/plan-v0.5.md`, og fremgangsmåden er beskrevet i `docs/eva
 ## Version 0.5.0 (2026-12-10)
 - Udgivet med faserne 1–5 ovenfor. Testsuiten er grøn med BSimCLI 8.26.12.1.
 - Den gamle fejl i pytest-cachen (`tests/data/Testroom_48h_res.txt`) var fra før fixturen blev omdøbt (pytest samlede `test*.txt` som doctest). Den forsvandt ved næste fulde kørsel.
+
+## Version 0.5.1 (2026-12-10) – IFC og plantegninger
+Plan i `docs/plan-v0.5.1.md`, detaljer i `docs/ifc-drawings.md`. Lavet på grenen `v0.5.1`.
+
+- **Nye værktøjer:** `read_ifc`, `ifc_spaces`, `ifc_element`, `compare_ifc` og `read_drawing`, i alt 43 værktøjer.
+- **Nye afhængigheder:** ifcopenshell 0.9 (LGPL-3.0), pdfplumber (MIT) og pypdfium2 (Apache-2.0/BSD). Alle har hjul til Python 3.14.
+- **Testgrundlag:** IFC-testbygningen og plan-PDF'en laves i testene med IfcOpenShell og matplotlib (`tests/ifc_fixture.py`, `tests/drawing_fixture.py`), så der ikke er downloadede filer i repoet.
+- **Fund undervejs:**
+  - `ifcopenshell.api.unit.assign_unit` giver millimeter som standard. Adapteren omregner altid med projektets enheder.
+  - Rum er *aggregeret* til etagen (ikke *contained*), så etagen findes via `get_aggregate`.
+  - pdfplumbers `extract_text_lines` slår tekst på samme højde sammen på tværs af rum ("1.01 Mødelokale 1.02"). Linjerne bygges derfor selv ud fra ordene og deles ved store mellemrum.
+  - Sessionsloggen gemmer kun antallet af billeder i et svar, ikke billedernes data.
+- **Skill og instruktioner:** `bsim-modelling` og serverens instruktioner nævner arbejdsgangen. Rumtyper kan foreslås ud fra IFC's anvendelse eller tegningens rumnavne og bekræftes af brugeren.
+- **Tests:** 249 grønne med BSimCLI 8.26.12.1.
+
+## Version 0.5.2 (2026-12-11) – alle systemer, styringer og ugeplaner
+Lavet på grenen `v0.5.1`, så `main` og `v0.5.0` forbliver frosset til evalueringen. 359 tests grønne med BSimCLI 8.26.12.1.
+
+### add_system (2026-12-11)
+- **Problem:** Agenten kunne ikke sætte et system på en zone, som ikke allerede havde et. Den svarede "Persontypen og udstyret findes ikke i modellen endnu, så de skal oprettes i BSim". `copy_object` kræver et objekt at kopiere. I en ny BSim 8.26-model er alle systemer tomme, inaktive pladsholdere (`has_component = $`), og en model kan helt mangle PEOPLE.
+- **Nyt værktøj:** `add_system(path, zone, kind, values, hours, days, months, weeks, profile, name, also_if_present)`, i alt 44 værktøjer.
+  - Laver komponent, kontrol, tidsdefinition og for personer en persontype (`adapter/systems.py`).
+  - Fylder en pladsholder ud og slår den til, ellers lægges et nyt SYSTEM på zonen.
+  - Typer: personer, udstyr, lys, infiltration, varme, køling, udluftning og ventilation (med indblæsnings- og udsugningsventilator og varmegenvinding).
+  - Ikke med: blanding, fugt, solafskærmning, skodder, vinduesåbning, gulvvarme og varmepumpe.
+- **Skabeloner:** Feltrækkefølgen er fra BSim 8.26's `_p[]`-lister (DISMDL/CMPCTL2.h, SYST.h). Har modellen allerede objekter af typen, bruges deres feltliste, så en ældre model forbliver ensartet (`validate_model`).
+  - Persontypen er den, BSim 8.26 selv laver: 100 W, 0,06 kg/h, 20,4 l/h CO₂ og 41 W latent. Findes der en i modellen, genbruges den.
+  - Køling styres af HEATING_CTRL med `min_power = max_power` (fuld effekt uanset udetemperatur) og sætpunkt 26 °C.
+- **Hovedværdien skal gives:** antal personer, kW, luftskifte eller m³/s. Agenten skal ikke gætte den.
+- **Brugstid:** Standard er man–fre 8–17. Varme, køling og infiltration kører hele året. En ens tidsdefinition genbruges.
+- **Reparation:** Et personsystem uden persontype (`people_type = $`, fx Office2) får en persontype. Resten ændres ikke.
+- **Verificeret med BSimCLI 8.26.12.1:** Alle otte typer er tilføjet Testroom (begge formater) og kørt.
+  - qPeople = 2 × (100 + 41) W, og udstyr og lys giver deres kW.
+  - Kølingen når −1,5 kW og er slukket under sætpunktet.
+  - CO₂ stiger, og ventilation, udluftning og infiltration giver varmetab.
+- **Hints:** `check_model`'s rettelsesforslag, serverens instruktioner og skillene `bsim-modelling` og `bsim-tjek` peger nu på `add_system`. Skillene siger, at intet skal oprettes i BSim.
+
+### Alle systemer og styringer (2026-12-11)
+- **Ønske:** "Vi skal kunne dække alle systemerne og vi skal dække alle control mulighederne".
+- **Katalog:** `adapter/system_catalog.py` beskriver som data alle 15 systemtyper og alle de styringer, TSBI5 accepterer for hver, med felter og standardværdier fra BSim's kilde. Kortlægningen med fil:linje ligger i `docs/reference/bsim-systems-spec/` og `docs/bsim-systems.md` afsnit 8.
+- **`add_system`** (motoren er `adapter/systems.py`):
+  - Nye typer: fugt, blanding, gulvvarme/-køling (FLOOR_HT + FLOOR_HT_CTRL + 2 FHT_DATA), varmepumpe (laver DESIGN_PARM) samt solafskærmning og skodder på vinduer.
+  - Vinduessystemer sættes på et vindue eller på alle en zones udvendige vinduer.
+  - `control` vælger styringen:
+    - lys: light/daylight
+    - varme: thermostat/floor
+    - køling: thermostat/fan_coil
+    - ventilation: 8 styringer
+    - solafskærmning: shading/sensor/blind/glare
+  - Felter på delobjekter gives som `rolle/felt`.
+  - Varme og køling kræver nu et sætpunkt.
+- **Nyt værktøj `set_control`:** skifter styringen på et eksisterende system, eller lægger en ny periode med egen tid foran de andre (`new_schedule`). Der er nu 45 værktøjer.
+- **Tjek, der svarer til BSim's fejl:**
+  - gulvvarmens lag skal være mellem 1 og antal lag − 1 (lagene læses i databasen)
+  - dagslysstyring kræver `sf1`-`sf3` på et vindue
+  - blind/glare kræver REF_POINT med SOLAR_LIGHT_FACTOR
+  - blanding kan ikke komme fra zonen selv
+  - fugtmodel 1/2 kræver `water`
+  - RAC kræver `min_supply_ratio`, fordi GUI-standarden 0 giver ingen luft
+- **WINREG** bruges ikke af simuleringen. Vinduesåbning henvises til udluftning med `natvent` og `a_frac`.
+- **Verificeret med BSimCLI 8.26.12.1:** Alle 29 kombinationer af system og styring er kørt på Testroom (`test_systems.py::test_real_run`). Hver gav OK, og den relevante resultatvariabel var forskellig fra 0:
+  - qMixing, xLoad, WaterTempSupply/qHeatCool, qHeatPump/El, SolarShd, vbAngle, Shutter, VentOfrac og InVol
+  - `set_control` er kørt på Office2
+
+### Ugeplan: set_week_schedule (2026-12-11)
+- **Ønske:** "kan vi også lave time schedule". Tid kunne i forvejen sættes pr. periode (`add_system`, `set_schedule`, `set_control new_schedule`), men ikke som en hel ugeplan i ét kald.
+- **Nyt værktøj:** `set_week_schedule(path, system, periods, close_weeks)`. Der er nu 46 værktøjer.
+  - Erstatter alle systemets perioder med listen i rækkefølge, og den første, der passer, vinder.
+  - Hver periode får egen tid og dagprofil, egne styringsværdier eller en anden styringstype, eller den beholder den nuværende styring.
+  - Uden `control` er den nuværende styrings værdier udgangspunktet, så natsænkning kun behøver `set_point`.
+  - Gamle skemaer, styringer og tider, som intet andet bruger, fjernes.
+  - Svaret viser timer pr. år pr. periode og advarer, når en periode aldrig kører.
+- **Rettelse:** `weeks` uden `months` tømmer nu standardmånederne i `add_system`, `set_control` og `set_week_schedule`. Før gav BSim's regel "måneder ELLER uger" drift hele året.
+- **Verificeret med BSimCLI 8.26.12.1:**
+  - Personer på hverdage 8-17 og lørdag 10-15 med 50 % giver netop halv last om lørdagen (`test_week_schedule_real_run`).
+  - Office2 med natsænkning, sommerlukning, ugeplan for personer og natkøling + VAV gav en OK kørsel.

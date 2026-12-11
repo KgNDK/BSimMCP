@@ -1,6 +1,6 @@
 ---
 name: bsim-modelling
-description: Arbejd med BSim-bygningsmodeller (.xml, .disxml, .bsimxml) gennem bsim-plugin – læs og beskriv en model, find objekter og værdier, lav ændringer i en kopi, simulér med BSimCLI og sammenlign varianter. Brug når brugeren nævner BSim, en BSim-model, termisk simulering, zoner, konstruktioner, systemer eller vil ændre en parameter og se effekten.
+description: Arbejd med BSim-bygningsmodeller (.xml, .disxml, .bsimxml) gennem bsim-plugin – læs og beskriv en model, find objekter og værdier, lav ændringer i en kopi, simulér med BSimCLI og sammenlign varianter. Brug når brugeren nævner BSim, en BSim-model, termisk simulering, zoner, konstruktioner, systemer eller vil ændre en parameter og se effekten. Også når brugeren har en IFC-model, Revit-model eller plantegning (PDF) af bygningen, som BSim-modellen skal bygges ud fra eller sammenlignes med.
 ---
 
 # Modellering med BSim
@@ -33,15 +33,28 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
 | Hvornår kører systemerne? | `describe_schedules(path)` eller `describe_schedules(path, system)` |
 | Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
+| Giv et system en hel ugeplan | `set_week_schedule(path, system, periods=[…], close_weeks=…)` |
 | Anden opbygning (U-værdi) | `search_constructions(path, "21.10")`, `set_construction(path, "21.10.12", from_element="21.10.04")` |
 | Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
 | Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
+| Zonen mangler et system (personer, udstyr, lys, infiltration, varme, køling, udluftning, ventilation) | `add_system(path, zone, kind, values)` |
 | Ekstra system eller skema | `copy_object(path, id, changes, attach_to, deep)` |
 | Fjern et system eller skema | `remove_object(path, id)` |
 | Hvad blev ændret? | `diff_models(original, kopi)` |
 | Simulér | `run_simulation(path)`. Kører den længe, så brug `get_simulation_status(run_dir)` |
 | Nøgletal | `summarize_results(run_dir)` |
 | Graf eller CSV | `results_series`, `export_results` |
+| IFC-model af bygningen | `read_ifc(ifc)`, `ifc_spaces`, `ifc_element`, `compare_ifc(path, ifc, mapping)` |
+| Plantegning (PDF/billede) | `read_drawing(pdf, pages="1", region=[x0, y0, x1, y1])` |
+
+**Grundlag fra projektet (IFC og plantegninger):**
+- `read_ifc(ifc)` giver overblik: etager, rum med areal og volumen, vinduer pr. orientering og konstruktioner med U-værdi og lag. Detaljer findes med `ifc_spaces` og `ifc_element`.
+- `compare_ifc(model, ifc, mapping)` viser, hvor BSim-modellen afviger fra IFC: rumareal, volumen, areal og U-værdi pr. konstruktionstype. Par rummene med `mapping`, når navnene ikke er ens.
+- `read_drawing(pdf)` sender siderne som billeder og giver fra en vektor-PDF også tekst, målestok og rumnavne med areal. Brug `region` til at zoome ind på en del af tegningen.
+- Brug rummenes anvendelse (IFC `usage`/`long_name` eller tegningens rumnavne) til at *foreslå* rumtyper til `check_model`. Bed brugeren bekræfte dem.
+- Revit (`.rvt`) og DWG kan ikke læses. Bed om en IFC-eksport eller en PDF.
+- Tal fra IFC og fra tegningens tekst er projektets egne. Mål aflæst på et billede er kun et groft tjek.
+- Pluginnet kan ikke tegne geometri. Afviger rum eller vinduer meget, skal det rettes i BSim's GUI. Systemer, skemaer, opbygninger og værdier kan rettes her.
 
 **Sammenligning af varianter:**
 1. Ændr kopien.
@@ -102,6 +115,16 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
   - En definition i delvise måneder, der overlapper ugerne, kan ikke udtrykkes. Så skal
     måneder eller uger ændres direkte.
   - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
+- **Ugeplan:** `set_week_schedule` erstatter alle systemets perioder med en ny liste.
+  - BSim bruger den første periode, der passer. Undtagelser (lørdag, nat, sommer) skal derfor
+    stå før hovedreglen.
+  - En periode uden tid gælder resten af tiden, og timer, som ingen periode dækker, er slukket.
+  - Hver periode har `hours`/`days`/`months`/`weeks` og enten en `profile` (personer, udstyr,
+    infiltration, fugt, varmepumpe) eller `values`/`control`, fx natsænkning:
+    `[{"hours": "1-6 23-24", "values": {"set_point": 17}}, {"values": {"set_point": 21}}]`.
+  - Uden `values` beholdes systemets nuværende styring.
+  - Svaret viser timer pr. år for hver periode. Nævn det for brugeren, hvis en periode aldrig
+    kører.
 
 ## Stop en kørsel
 
@@ -144,6 +167,58 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
   første kalenderår. En fyringssæson over nytår skal deles i to kørsler, eller hele året skal
   simuleres.
 - Skifter året, flytter ugedage og BSim-uger, og dermed skemaerne.
+
+## Tilføj et system
+
+- `add_system` laver et helt system i en zone: komponent, kontrol, tidsdefinition og for
+  personer også persontypen. Intet skal oprettes i BSim først. Sig aldrig til brugeren, at et
+  system eller en persontype skal laves i BSim.
+- En ny model fra BSim 8.26 har alle systemer som tomme, inaktive pladsholdere
+  (`has_component = $`). `add_system` fylder pladsholderen ud og slår den til.
+- Hovedværdien skal med i `values`, og den skal komme fra brugeren eller vejledningen.
+  Gæt den ikke:
+  - personer: `number_of_people` (antal i zonen)
+  - udstyr: `heat_load` (kW for hele zonen)
+  - lys: `general` (kW for hele zonen)
+  - infiltration og udluftning: `basic_air_change` (h⁻¹)
+  - varme: `max_power` (kW)
+  - køling: `max_power` (kW, negativ)
+  - ventilation: `supply` (m³/s). RAC-styring kræver også `min_supply_ratio`.
+  - fugt: `load` (kg/h)
+  - blanding: `air_flow` (m³/s) og `air_source` (en anden zone)
+  - gulvvarme: `destination` (konstruktion i zonen) og `layer`. Konstruktionen skal have
+    mindst 2 lag.
+  - varmepumpe: `nom_eff` og `nom_cop`. Systemet efterberegner varmepumpens varme og el ud fra
+    zonens varmebehov og laver selv projektets DESIGN_PARM.
+  - varme og køling skal også have `set_point` (°C)
+- Alle BSim-systemer kan laves. Alle de styringer, simuleringen accepterer, vælges med
+  `control`:
+
+  | System | Styringer |
+  |---|---|
+  | lys | `light`, `daylight` (kræver dagslysfaktorer `sf1` på zonens vinduer) |
+  | varme | `thermostat`, `floor` (varme i et lag af en konstruktion eller fra overfladen) |
+  | køling | `thermostat`, `fan_coil` |
+  | ventilation | `zone_temp`, `inlet`, `vav`, `vav2`, `moisture`, `night_cool`, `rac`, `nvvk` |
+  | solafskærmning | `shading`, `sensor`, `blind`, `glare` (blind/glare kræver referencepunkter fra BSim's dagslysberegning) |
+
+  Fejlbeskeden ved en forkert styring viser mulighederne med forklaring.
+- Felter på delobjekter gives som `"rolle/felt"`, fx `"has_output_fan/pressure_rise"` eller
+  `"cool_data/set_point"`. Et forkert felt giver en liste over de gyldige.
+- **Vinduessystemer** (`shading`, `shutter`) sættes på et vindue, fx `zone="S2"`. Med en zone
+  som `zone` sættes systemet på alle zonens udvendige vinduer. Simuleringen bruger dem kun på
+  vinduet.
+- **Vinduesåbning** findes ikke som eget system i simuleringen. Brug `venting` med `natvent`
+  1-5, og sæt vinduernes åbningsandel `a_frac` med `set_value`.
+- **Skift styring på et eksisterende system** med `set_control`, fx ventilation til
+  CO₂-styret VAV. Med `new_schedule=true` og en tid lægges en periode foran de andre, fx
+  natkøling eller natsænkning.
+- Brugstid er som standard man–fre 8–17 (`hours="9-17"`, `days="1-5"`). Varme, køling og
+  infiltration kører hele året, og natkøling kører kl. 22-07. Sæt rumtypens brugstid med
+  `hours`/`days` og evt. en dagprofil med `profile`.
+- Har zonen allerede et personsystem uden persontype (`people_type = $`), giver
+  `add_system(kind="people")` det en persontype og ændrer ikke resten.
+- Svaret viser alle felter og standardværdier (`defaults_used`). Vis dem for brugeren.
 
 ## Kopiér og fjern objekter
 

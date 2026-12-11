@@ -47,6 +47,9 @@ Start med en linje: "X fejl og Y advarsler i N zoner". Lav derefter én tabel pr
 | Advarsel | personer | 0,1 personer på 60 m²; vejledningen regner med ca. 30 | PEOPLE_LOAD/number_of_people | Skolevejl. s. 39 |
 
 - `ok` viser, hvilke tjek der bestod. Nævn dem i én linje, ikke i tabellen.
+- Mangler zonen et system (personer, udstyr, lys, varme, ventilation …) eller en persontype
+  (`people_type = $`), kan pluginet selv rette det med `add_system` (skill `bsim-modelling`).
+  Skriv ikke, at det skal oprettes i BSim.
 - Vis `nøgletal` for zonen i en lille tabel: personer, brugstid, W/m², l/s pr. person og
   sætpunkter. Det gør fundene lette at forstå.
 - Opsætningsfund (vejrfil, periode) skal stå separat før zonerne.

@@ -1,0 +1,202 @@
+{
+  "_paths": "file:line relative to C:\\Development\\BSim. TSBI5 = simulation, DISMDL = model/dialogs, DISVIEW = tree/property UI.",
+  "systems": [
+    {
+      "system_type": ".SHADING_SYS.",
+      "component": "SHADING",
+      "owner": ["WINDOOR/has_service"],
+      "owner_source": "TSBI5/SIMBUILD.CPP:975-993 (iterates e0->HasService() of each WINDOOR, skips !Active(), AddSys + pWin->AddSys, theZone->shading += 1 at :989-990, CheckSystem at :991). GUI: DISVIEW/winprop.cpp:189-194 sysWinList {ShutterSys 'Shutter', ShadingSys 'SolarShading', WinregSys 'Regulation'}, once per type per window; new SYSTEM gets id 'SolarShading', active=1, no component, no schedule (winprop.cpp:305-309).",
+      "owner_notes": "A SHADING_SYS put in THERMAL_ZONE/has_service is accepted (SIMBUILD.CPP:753-763, CheckSystem runs) but has no effect: SimWindoor::ActivateSystem is only called for systems attached to windows (SIMBUILD.CPP:1553-1568) and zone->shading is only incremented in the window loop. Only external windows get InitWinSystems (SIMBUILD.CPP:1377-1384); ActivateSystem runs for external and internal windows.",
+      "system_example_ids": "GUI default SYSTEM id 'SolarShading'",
+      "controls": [
+        {"tag": "SHADING_CTRL", "meaning": "Solar/temperature-driven shading: shades when transmitted solar per glass area > max_sun, or when zone operative temp > max_temp AND zone solar gain > 1000*sun_limit W; continuous, on/off or on/half/off.", "source": "TSBI5/SIMWIN.CPP:623-624 -> TSBI5/Shading.cpp:17-109"},
+        {"tag": "SENSOR_CTRL", "meaning": "Exterior-illuminance sensor: closes when lightExt > shade_on (lux), stays closed while lightExt > shade_off.", "source": "TSBI5/SIMWIN.CPP:625-626 -> TSBI5/Shading.cpp:112-155"},
+        {"tag": "BLIND_CTRL", "meaning": "Venetian-blind slat-angle control (irradiance thresholds, open/closed angles, optional cut-off strategy). Needs has_ref_point with a SOLAR_LIGHT_FACTOR for this window.", "source": "TSBI5/SIMWIN.CPP:627-628 -> TSBI5/Shading.cpp:382-487; init SIMWIN.CPP:574-590"},
+        {"tag": "GLARE_CTRL", "meaning": "Glare (VDP) control from eye/work-plane reference points. Needs rp_eye and rp_work with SOLAR_LIGHT_FACTOR objects for this window.", "source": "TSBI5/SIMWIN.CPP:629-630 -> TSBI5/Shading.cpp:489-570; init SIMWIN.CPP:592-599"}
+      ],
+      "controls_not_supported": "Any other control (e.g. DAY_PROFILE, TEMP_CTRL) passes SIMBUILD's checks but does nothing: the switch at TSBI5/SIMWIN.CPP:620-633 hits default and returns 0 (no shading). The GUI sheet offers only these four control pages (DISMDL/WINSYST.CPP:1298-1306, SetActive :1585-1606).",
+      "build_checks": [
+        "Only for systems with active != 0 (SIMBUILD.CPP:977).",
+        "'Missing Schedule for System' if has_schedule is empty (SIMBUILD.CPP:272-276).",
+        "'Missing Control for System' for each SCHEDULE with has_control $ (SIMBUILD.CPP:240-245).",
+        "'DayProfile '<id>' never active' if the control is a DAY_PROFILE that is never active (SIMBUILD.CPP:246-255).",
+        "'Missing TimeDefinition for System' / 'TimeDefinition '<id>' never active' (SIMBUILD.CPP:256-269).",
+        "has_component is NOT checked; with $ the system is simply never scheduled (System::Scheduled returns -1, DISMDL/SYST.cpp:327-340).",
+        "Control type is NOT checked against the system type.",
+        "InitWinSystems (external windows only): 'Unable to initialize table '<shad_table>'' if shad_table is non-empty and the file cannot be opened/parsed (TSBI5/SIMWIN.CPP:557-566, ShadTable.cpp:73-104).",
+        "BLIND_CTRL: 'Missing ref point for Ctrl' if has_ref_point is $; 'No solar light factors transfered from SimLight for Ref Point '<id>'' if no SOLAR_LIGHT_FACTOR in the model has has_ref_point = that point and belong_to = this WINDOOR (SIMWIN.CPP:523-548, :574-582; window light factors collected at SIMBUILD.CPP:964-972). Both count as errors.",
+        "BLIND_CTRL: warning only (not an error since 25.9.2014) 'BlindControl: Slat distance > slat width' (SIMWIN.CPP:583-590).",
+        "GLARE_CTRL: rp_eye and rp_work must both resolve as above, otherwise an error each (SIMWIN.CPP:592-599)."
+      ],
+      "notes": "Behaviour by placement: 0 = external, which retracts when the weather wind speed >= SHADING.max_wind (0 -> 30 m/s); 1 = internal and 2 = integrated ignore wind (Shading.cpp:23-25, :117-120, :391-395, :495). When the system is scheduled off (no TIME_DEFINITION matches), the shading has no effect for that hour (SIMWIN.CPP:635-640)."
+    },
+    {
+      "system_type": ".SHUTTER_SYS.",
+      "component": "SHUTTER",
+      "owner": ["WINDOOR/has_service"],
+      "owner_source": "TSBI5/SIMBUILD.CPP:975-993 (shutters += 1 and theZone->shading += 1 at :983-987). GUI: DISVIEW/winprop.cpp:191, default SYSTEM id 'Shutter'.",
+      "owner_notes": "A shutter in THERMAL_ZONE/has_service has no effect (same reason as SHADING_SYS).",
+      "controls": [
+        {"tag": "TEMP_CTRL", "meaning": "Outdoor-temperature shutter (night insulation): closes when outdoor temp < temp_limit, adding r_value to the window and cutting solar by (1 - transmittance). It reopens only when the schedule goes inactive. While the schedule is active, the window's daylight is set to the shutter-closed value times sf4.", "source": "TSBI5/SIMWIN.CPP:616-617 -> ActivateShutter SIMWIN.CPP:648-697 (cast to TempCtrl at :663)"}
+      ],
+      "controls_not_supported": "The control is cast to TempCtrl without a type check (SIMWIN.CPP:663), so any other control type is undefined behaviour (it reads the wrong fields). The GUI offers only a TEMP_CTRL page (DISMDL/WINSYST.CPP:536-556).",
+      "build_checks": ["Same CheckSystem checks as SHADING_SYS (SIMBUILD.CPP:208-279). No InitWinSystems checks for shutters."],
+      "notes": "Shutter state: it closes if shutOpen && Tout < temp_limit && transmittance < 1 (SIMWIN.CPP:666-675). It reopens (fshut=0, U restored) only when the system is inactive (SIMWIN.CPP:652-658). The shutter removes fshut*dq of the window's solar gain (SIMWIN.CPP:691-692). Daylight while active = (...)*trmLight*transmittance*sf4 (SIMWIN.CPP:682-685), even while the shutter is open. So with the GUI default sf4=0 the window gives no daylight during the scheduled hours."
+    },
+    {
+      "system_type": ".WINREG_SYS.",
+      "component": "WINDOW_REG",
+      "owner": ["WINDOOR/has_service"],
+      "owner_source": "GUI: DISVIEW/winprop.cpp:193 (default SYSTEM id 'Regulation'); DISMDL/ENCL.cpp:807-813 Windoor::SelectSystem opens CWindowRegSheet. Simulation: TSBI5/SIMBUILD.CPP:975-993 adds it to the window like any system.",
+      "controls": [
+        {"tag": "DAY_PROFILE", "meaning": "GUI only: CWindowRegSheet offers a DAY_PROFILE page (DISMDL/WINSYST.CPP:1611-1630). The simulation never reads it.", "source": "DISMDL/WINSYST.CPP:1611-1630"}
+      ],
+      "controls_not_supported": "The simulation has no handler: no reference to WinregSys/WINDOW_REG anywhere in TSBI5 (grep). SimWindoor::ActivateSystem returns 0 for it (SIMWIN.CPP:612-645 default).",
+      "build_checks": ["Only CheckSystem (SIMBUILD.CPP:208-279): an active WINREG_SYS without a schedule, control or time definition raises an error even though the system does nothing."],
+      "notes": "The SYSTEM is loaded but ignored by the simulation (dead feature). Window opening in natural ventilation instead comes from WINDOOR a_fraction (open_area = area*AFraction, TSBI5/SIMWIN.CPP:185) plus a zone VENTING_SYS with VENTING.natvent (SIMBUILD.CPP:211-233, NatVent.cpp:231). Recommendation: do not create WINREG_SYS. If you must, set active 0 or give it a SCHEDULE with a DAY_PROFILE control (as the GUI does) so CheckSystem passes."
+    }
+  ],
+  "objects": {
+    "SYSTEM_note": {
+      "fields": [
+        {"name": "active", "kind": "int", "note": "Read with rSTEPint (DISMDL/SYST.cpp:297); real files write 0/1, not .T./.F. (Tests/Models/Office2/Office2.disxml:625)."}
+      ]
+    },
+    "SHADING": {
+      "registration": "DISMDL/CMPCTL2.cpp:1791 \"SHADING\", PopShading, PushShading, SHADING, \"COMPONENT\"",
+      "field_order_source": "DISMDL/CMPCTL2.h:1516 _p[]; Pop DISMDL/CMPCTL2.cpp:821-837",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "Shading<n> (AutoId(SHADING,\"Shading\"))", "source": "DISMDL/WINSYST.CPP:906"},
+        {"name": "coefficient", "kind": "number", "default": "0.5", "unit": "-", "range": "0..1 (DDV, WINSYST.CPP:599)", "meaning": "Shading coefficient: fraction of solar gain kept when fully shaded (reduction fs = 1 - c0). Used only when the control's factor <= 0 (SHADING_CTRL/SENSOR_CTRL); SENSOR_CTRL daylight always uses it.", "source": "TSBI5/Shading.cpp:33, :46; :125, :134"},
+        {"name": "max_sun", "kind": "number", "default": "150", "unit": "W/m2 (solar through glass per m2 glass)", "meaning": "Shading activation threshold for SHADING_CTRL, used only if SHADING_CTRL.max_sun <= 0.", "source": "TSBI5/Shading.cpp:37, label DisMdl.rc 'Max Sun (W/m²)'"},
+        {"name": "max_wind", "kind": "number", "default": "10", "unit": "m/s", "meaning": "External shading (placement 0) retracts when wind speed >= this. 0 means the built-in default of 30 m/s.", "source": "DISMDL/CMPCTL2.h:1546 GetMaxWind, CMPCTL2.cpp:858 defMaxWind=30; Shading.cpp:25"},
+        {"name": "placement", "kind": "int", "values": ["0 = External", "1 = Internal", "2 = Integrated"], "default": "0", "meaning": "Position. Placement > 0 ignores wind, and the blind tables use placement==0 for exterior.", "source": "TSBI5/Shading.cpp:23, :410; combo strings DisMdl.rc:7045-7050; PutData clamps to 0..2 WINSYST.CPP:680-681"},
+        {"name": "refl", "kind": "number", "default": "0.5", "unit": "-", "meaning": "Dialog 'Refl. (-)'. NOT read by the simulation (no Refl() use in TSBI5).", "source": "DISMDL/WINSYST.CPP:911"},
+        {"name": "transm", "kind": "number", "default": "0.5", "unit": "-", "meaning": "Dialog 'Transm. (-)'. The simulation passes it as the 'rs' parameter to the venetian-blind g-value and daylight-reduction tables (BLIND_CTRL/GLARE_CTRL only). It interpolates between dark (0.1) and white (0.7) slat tables, which are labelled by reflectance in the code.", "source": "TSBI5/Shading.cpp:410, :462, :526-542; tables :160-247"},
+        {"name": "slat_width", "kind": "number", "default": "0.05", "unit": "m", "meaning": "Venetian-blind slat width, used for the cut-off/profile angle (BLIND_CTRL, GLARE_CTRL). GUI enables it only for .SH_VB.", "source": "DISMDL/CMPCTL2.cpp:860-895 Theta, :1651-1680 BlindCtrl::CutOff; WINSYST.CPP:763-775"},
+        {"name": "slat_dist", "kind": "number", "default": "0.042", "unit": "m", "meaning": "Venetian-blind slat spacing. A warning is raised if it is > slat_width.", "source": "SIMWIN.CPP:583-590"},
+        {"name": "shad_table", "kind": "text", "default": "\"\" (empty)", "meaning": "Optional path to a text file of user tables that replaces the built-in blind g-value and daylight tables. Empty = use the built-in tables. See format below.", "source": "TSBI5/ShadTable.cpp:73-104; Shading.cpp:250-255, :340-341"},
+        {"name": "has_shading_type", "kind": "enum", "values": [".SH_SIMPLE.", ".SH_VB.", ".SH_SCREEN.", ".SH_CURTAIN."], "default": ".SH_SIMPLE.", "meaning": "Combo: Simple, Venetian, Screen, Curtain (DisMdl.rc:7037-7044). The simulation only distinguishes .SH_VB. (GLARE_CTRL slat search, Shading.cpp:523). The GUI enables the slat fields only for VB.", "source": "enum table DISMDL/CMPCTL2.cpp:20-26"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:901-916 (CShadingPage::OnNew). placement is not set in OnNew; it is whatever the placement combo shows (normally index 0) when PutData runs (WINSYST.CPP:680-681). shad_table keeps m_tab (normally empty). Class constructor: everything 0, max_wind 10 (CMPCTL2.h:1548, :1556-1567).",
+      "example": {"file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml (line 628)", "xml": "<SHADING rid=\"#678\"><id>Shading574</id><coefficient>0.33</coefficient><max_sun>150</max_sun><max_wind>0</max_wind><placement>0</placement><refl>0</refl><transm>0</transm><slat_width>0</slat_width><slat_dist>0</slat_dist><shad_table></shad_table><has_shading_type>.SH_SIMPLE.</has_shading_type></SHADING>"},
+      "example_system": {"file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml (lines 625, 629-632; WINDOOR #45 at line 79 holds #112 in has_service)", "xml": "<SYSTEM rid=\"#112\"><id>SolarShading</id><active>0</active><has_component>#678</has_component><has_schedule>#679</has_schedule><system_type>.SHADING_SYS.</system_type></SYSTEM>\n<SCHEDULE rid=\"#679\"><id></id><has_control>#681</has_control><has_time_definition>#682</has_time_definition></SCHEDULE>\n<SHADING_CTRL rid=\"#681\"><id>ShadingCtrl575</id><factor>1</factor><sun_limit>0.4</sun_limit><max_temp>26</max_temp><sf4>0</sf4><delta_sun>0</delta_sun><max_sun>0</max_sun><has_control_form>.CONTINUOUS_FORM.</has_control_form></SHADING_CTRL>\n<TIME_DEFINITION rid=\"#682\"><id>Summer</id><hour>9-17</hour><day>1-5</day><week></week><month>5-9</month><tariff_class>0</tariff_class><protect>0</protect></TIME_DEFINITION>", "note": "The SHADING component (#678), SHADING_CTRL (#681) and TIME_DEFINITION (#682) are shared by two systems (#112 and #131), each with its own SCHEDULE (#679, #680). Here factor=1 overrides coefficient, so the shade has no effect when active. Across all repo models only .SH_SIMPLE. and .CONTINUOUS_FORM. occur, and shad_table is always empty."}
+    },
+    "SHADING_CTRL": {
+      "registration": "DISMDL/CMPCTL2.cpp:1793 \"SHADING_CTRL\", ..., \"CONTROL\"",
+      "field_order_source": "DISMDL/CMPCTL2.h:1629 _p[]; Pop CMPCTL2.cpp:918",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "ShadingCtrl<n>", "source": "WINSYST.CPP:1191"},
+        {"name": "factor", "kind": "number", "default": "0.5", "unit": "-", "range": "0..1 (DDV WINSYST.CPP:986)", "meaning": "Shading coefficient override (label 'Shading Coeff. (-)'). If > 0 it replaces SHADING.coefficient.", "source": "TSBI5/Shading.cpp:33"},
+        {"name": "sun_limit", "kind": "number", "default": "0.4", "unit": "kW", "meaning": "Temperature criterion: shade if zone operative temp > max_temp AND total solar into the zone (qsun, W) > 1000*sun_limit.", "source": "TSBI5/Shading.cpp:54"},
+        {"name": "max_temp", "kind": "number", "default": "23", "unit": "degC", "meaning": "Operative-temperature limit for the temperature criterion; also used for the partial shading fraction afstop.", "source": "TSBI5/Shading.cpp:54-62"},
+        {"name": "sf4", "kind": "number", "default": "0.05", "unit": "-", "meaning": "Daylight multiplier through the shaded part ('Sf4 shading').", "source": "TSBI5/Shading.cpp:87-89"},
+        {"name": "delta_sun", "kind": "number", "default": "50", "unit": "W/m2", "meaning": "Hysteresis: added to max_sun when the shade was already active the previous step (dialog 'Delta Sun', member m_min_sun).", "source": "TSBI5/Shading.cpp:50-51; WINSYST.CPP:1045 (DeltaSun<-m_min_sun)"},
+        {"name": "max_sun", "kind": "number", "default": "150", "unit": "W/m2 (solar through glass per m2 glass)", "meaning": "Activation threshold. If > 0 it overrides SHADING.max_sun.", "source": "TSBI5/Shading.cpp:38-42"},
+        {"name": "has_control_form", "kind": "enum", "values": [".CONTINUOUS_FORM.", ".ON_OFF_FORM.", ".ON_HALF_OFF_FORM."], "default": ".CONTINUOUS_FORM.", "meaning": "Continuous fraction 0..1; on/off (1); on/half/off (0.5 or 1).", "source": "enum table DISMDL/CMPCTL2.cpp:86-91; Shading.cpp:66-74; combo DisMdl.rc:1844-1849"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:1186-1203 (CShadingCtrlPage::OnNew)",
+      "example": {"file": "C:\\Development\\BSim\\Tests\\Models\\Office2\\Office2.disxml (line 630)", "xml": "<SHADING_CTRL rid=\"#681\"><id>ShadingCtrl575</id><factor>1</factor><sun_limit>0.4</sun_limit><max_temp>26</max_temp><sf4>0</sf4><delta_sun>0</delta_sun><max_sun>0</max_sun><has_control_form>.CONTINUOUS_FORM.</has_control_form></SHADING_CTRL>"}
+    },
+    "SENSOR_CTRL": {
+      "registration": "DISMDL/CMPCTL2.cpp:1802",
+      "field_order_source": "DISMDL/CMPCTL2.h:2217 _p[]; Pop CMPCTL2.cpp:1210",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "SensorCtrl<n>", "source": "WINSYST.CPP:1855"},
+        {"name": "shade_on", "kind": "number", "default": "10000", "unit": "lux (exterior illuminance on the window, lightExt)", "meaning": "Close the shade when lightExt > shade_on ('Shade Close (lux)').", "source": "TSBI5/Shading.cpp:120"},
+        {"name": "shade_off", "kind": "number", "default": "2000", "unit": "lux", "meaning": "Once closed, stay closed while lightExt > shade_off ('Shade Open (lux)').", "source": "TSBI5/Shading.cpp:118"},
+        {"name": "sf4_on", "kind": "number", "default": "0.05", "unit": "-", "meaning": "Daylight multiplier when closed ('Sf4 Close').", "source": "TSBI5/Shading.cpp:129, :133"},
+        {"name": "sf4_off", "kind": "number", "default": "1.0", "unit": "-", "meaning": "'Sf4 Open'. Selected when open, but then multiplied by afs=0, so it has no effect in practice.", "source": "TSBI5/Shading.cpp:129-133"},
+        {"name": "factor", "kind": "number", "default": "0.5", "unit": "-", "meaning": "Shading coefficient override for the solar reduction (if > 0 it replaces SHADING.coefficient).", "source": "TSBI5/Shading.cpp:125"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:1849-1866 (CSensorCtrlPage::OnBnClickedNew)",
+      "example": null
+    },
+    "BLIND_CTRL": {
+      "registration": "DISMDL/CMPCTL2.cpp:1805",
+      "field_order_source": "DISMDL/CMPCTL2.h:2440 _p[]; Pop CMPCTL2.cpp:1615-1628",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "BlindCtrl<n>", "source": "WINSYST.CPP:2162"},
+        {"name": "irrad_on", "kind": "number", "default": "150", "unit": "W/m2 (transmitted solar per m2 glass, after the blind)", "meaning": "Close slats in 5-degree steps while solin > irrad_on; with the cut-off strategy, use the cut-off angle when solin >= irrad_on.", "source": "TSBI5/Shading.cpp:418, :433-441"},
+        {"name": "irrad_off", "kind": "number", "default": "100", "unit": "W/m2", "meaning": "Open slats while solin < irrad_off.", "source": "TSBI5/Shading.cpp:423-431"},
+        {"name": "angle_open", "kind": "number", "default": "0", "unit": "deg (slat tilt)", "meaning": "Open slat angle (start/min).", "source": "TSBI5/Shading.cpp:404"},
+        {"name": "angle_closed", "kind": "number", "default": "45", "unit": "deg", "meaning": "Maximum closed slat angle. The control acts only if angle_closed > angle_open.", "source": "TSBI5/Shading.cpp:395"},
+        {"name": "over_close_angle", "kind": "number", "default": "0", "unit": "deg", "meaning": "Extra angle added to the cut-off angle (cut-off strategy).", "source": "TSBI5/Shading.cpp:418"},
+        {"name": "cut_off_strategy", "kind": "bool", "default": ".F.", "meaning": "Use the cut-off angle (computed from slat_width/slat_dist and sun position) instead of stepwise control.", "source": "TSBI5/Shading.cpp:416"},
+        {"name": "activate", "kind": "number", "default": "0", "unit": "lux", "meaning": "0 = always active; otherwise active only when exterior illuminance lightExt > activate.", "source": "TSBI5/Shading.cpp:393"},
+        {"name": "has_ref_point", "kind": "ref", "ref": "single", "target": ["REF_POINT"], "default": "$", "meaning": "Daylight reference point (normally one in ROOM/has_refpoint). The simulation requires a SOLAR_LIGHT_FACTOR with has_ref_point = this point and belong_to = this WINDOOR (from a daylight calculation), otherwise there is a build error. Also used for the distance in the daylight-reduction table.", "source": "SIMWIN.CPP:523-548, :574-582; Shading.cpp:458-459"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:2156-2174 (CBlindCtrlPage::OnBnClickedNew). The ref combo selection is cleared (SelRef :2043-2053), so PutData leaves has_ref_point NULL (:2022-2024).",
+      "example": null
+    },
+    "GLARE_CTRL": {
+      "registration": "DISMDL/CMPCTL2.cpp:1806",
+      "field_order_source": "DISMDL/CMPCTL2.h:2509 _p[]; Pop CMPCTL2.cpp:1692-1702",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "GlareCtrl<n>", "source": "WINSYST.CPP:2402"},
+        {"name": "max_illum", "kind": "number", "default": "13000", "unit": "lux", "meaning": "Dialog 'Eye Illuminance Max, lux'. NOT read by the simulation (only written in Push).", "source": "WINSYST.CPP:2403"},
+        {"name": "min_illum", "kind": "number", "default": "200", "unit": "lux", "meaning": "Dialog 'Work Plane Min, lux'. Used only in VDPDesk, whose result (vldp) is unused in ActivateGlare, so it has no effect in practice.", "source": "CMPCTL2.cpp:1724-1729; Shading.cpp:507"},
+        {"name": "max_vdp", "kind": "number", "default": "0.4", "unit": "- (visual discomfort probability, 0..1)", "meaning": "Shade when VDP at the eye point (from vertical illuminance) > max_vdp. For .SH_VB. it searches the slat angle.", "source": "TSBI5/Shading.cpp:506, :518-535"},
+        {"name": "rp_eye", "kind": "ref", "ref": "single", "target": ["REF_POINT"], "default": "$", "meaning": "Eye reference point; needs a SOLAR_LIGHT_FACTOR for this window.", "source": "SIMWIN.CPP:592-596"},
+        {"name": "rp_work", "kind": "ref", "ref": "single", "target": ["REF_POINT"], "default": "$", "meaning": "Work-plane reference point; needs a SOLAR_LIGHT_FACTOR for this window.", "source": "SIMWIN.CPP:597-598"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:2396-2411 (CGlareCtrlPage::OnBnClickedNew). The refs are left unselected, so they stay $.",
+      "example": null
+    },
+    "SHUTTER": {
+      "registration": "DISMDL/CMPCTL2.cpp:1790",
+      "field_order_source": "DISMDL/CMPCTL2.h:1470 _p[]; Pop CMPCTL2.cpp:801-808",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "Shutter<n>", "source": "WINSYST.CPP:216"},
+        {"name": "r_value", "kind": "number", "default": "0.2", "unit": "m2K/W", "meaning": "Extra thermal resistance when closed: ub = 1/(1/ub0 + r_value).", "source": "TSBI5/SIMWIN.CPP:670; label 'R-value (m²K/W)'"},
+        {"name": "transmittance", "kind": "number", "default": "0.0", "unit": "-", "meaning": "Solar/light transmittance when closed (fshut = 1 - transmittance). The shutter never closes if it is >= 1.", "source": "TSBI5/SIMWIN.CPP:667-669, :684"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:211-223 (CShutterPage::OnNew)",
+      "example": null
+    },
+    "TEMP_CTRL": {
+      "registration": "DISMDL/CMPCTL2.cpp:1792",
+      "field_order_source": "DISMDL/CMPCTL2.h:1582 _p[]; Pop CMPCTL2.cpp:898",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "TempCtrl<n>", "source": "WINSYST.CPP:462"},
+        {"name": "temp_limit", "kind": "number", "default": "5.0", "unit": "degC (outdoor air)", "meaning": "Shutter closes when outdoor temp < temp_limit.", "source": "TSBI5/SIMWIN.CPP:667; label 'Temp. Limit (°C)'"},
+        {"name": "sf4", "kind": "number", "default": "0.0", "unit": "-", "meaning": "Daylight multiplier through the shutter ('Sf4 shutter'); applied every active hour.", "source": "TSBI5/SIMWIN.CPP:682-685"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:457-469 (CTempCtrlPage::OnNew)",
+      "example": null
+    },
+    "WINDOW_REG": {
+      "registration": "DISMDL/CMPCTL2.cpp:1796",
+      "field_order_source": "DISMDL/CMPCTL2.h:1784 _p[] = {id}",
+      "fields": [
+        {"name": "id", "kind": "text", "default": "WindowReg<n> (uses AutoId(EQUIPMENT,...) by copy-paste)", "source": "DISMDL/WINSYST.CPP:1528-1540"}
+      ],
+      "defaults_source": "DISMDL/WINSYST.CPP:1528-1540 (CWindowRegPage::OnNew); no other fields.",
+      "example": {"file": "C:\\Development\\BSim\\.claude\\worktrees\\238-dialog\\BSimNv\\Models\\Simpel2ZoneModelVind.dis (old ISO-10303-21 .dis, not XML; lines ~293-294)", "xml": "#305 = SYSTEM('Regulation',1,$,(),.WINREG_SYS.);\n#306 = WINDOW_REG('WindowReg348');", "note": "SYSTEM #305 has no component and no schedule, and nothing references it. No XML example exists."}
+    },
+    "REF_POINT": {
+      "registration": "DISMDL/TOP3D.cpp:2193 (subtype of VECTOR3D)",
+      "field_order_source": "DISMDL/TOP3D.h:467 _p[]; Pop TOP3D.cpp:2157-2168",
+      "fields": [
+        {"name": "id", "kind": "text"},
+        {"name": "x", "kind": "number", "unit": "m"},
+        {"name": "y", "kind": "number", "unit": "m"},
+        {"name": "z", "kind": "number", "unit": "m"},
+        {"name": "nx", "kind": "number", "unit": "-", "meaning": "normal"},
+        {"name": "ny", "kind": "number"},
+        {"name": "nz", "kind": "number"}
+      ],
+      "notes": "Held in ROOM/has_refpoint (list, DISMDL/SPAC2.cpp:637). Linked to a window via SOLAR_LIGHT_FACTOR {id, sf1, sf2, sf3, has_ref_point, belong_to=WINDOOR} (DISMDL/ENCL.h:670-697), which is produced by the daylight calculation. Defaults are 0 (constructor TOP3D.h:482-488). Creating BLIND_CTRL/GLARE_CTRL without these objects makes the build fail.",
+      "example": null
+    }
+  },
+  "shad_table_format": "SHADING.shad_table is a file path (the dialog stores CFileDialog::GetPathName(), an absolute path; WINSYST.CPP:828-838), opened with fopen relative to the simulation's working directory. It is a plain text file of whitespace-separated numbers, lines < 256 chars (ShadTable.cpp:13-70). Block 1 = daylight reduction table: header row = [dummy, slat angles...], then rows [distance, reduction per angle...]. A blank line separates it from block 2 = g-value table: rows [profile angle, gDir per slat angle...], and the last row = [dummy, gDif per slat angle...]. Every non-blank row must have the same column count (CheckTable), otherwise 'Unable to initialize table'. Index macros: ShadTable.cpp:106-114. This mirrors the built-in tables in Shading.cpp:160-247. Used only by BLIND_CTRL/GLARE_CTRL paths (GetG/DaylightFac).",
+  "unconfirmed": [
+    "SHADING.placement default for a NEW object: OnNew doesn't set it; it takes the current placement-combo selection (normally 0 = External).",
+    "SHADING.transm is used by the simulation as slat reflectance 'rs' for the blind tables (refl is unused). This may be a code bug; the meaning given is what the code does.",
+    "Exact shad_table parsing details: CheckTable/Next count columns in a quirky way (the last number on a line is counted only if followed by whitespace, and GetTable duplicates the last value). Test a real table before relying on it; no example table file exists in the repo.",
+    "No XML examples were found anywhere under C:\\Development\\BSim (incl. worktrees) for SHUTTER, TEMP_CTRL, SENSOR_CTRL, BLIND_CTRL, GLARE_CTRL, WINDOW_REG, REF_POINT, or for SHUTTER_SYS/WINREG_SYS systems in XML. Field order comes from the _p[] arrays only.",
+    "Whether a missing XML element (e.g. omitted has_shading_type in older files: 77 files have SHADING but only 55 have has_shading_type) reads as 0/first enum. Assumed from the rSTEP* readers, not verified.",
+    "SENSOR_CTRL/BLIND_CTRL lightExt unit taken as lux from the dialog labels; the simulation computes it at SIMBUILD.CPP:1669 without a unit comment."
+  ]
+}

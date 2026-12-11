@@ -94,7 +94,7 @@ def zone_facts(model: Model, zone: ZoneInfo, year: int | None = None) -> ZoneFac
             else:
                 f.broken.append(("personer", f"{sid}: {field_text(comp, 'id')} har ingen persontype (people_type = $), "
                                  "så BSim regner med 0 W, 0 CO₂ og 0 fugt fra personerne.",
-                                 "PEOPLE_LOAD/people_type = en PEOPLE-type"))
+                                 "PEOPLE_LOAD/people_type = en PEOPLE-type (add_system kind=people giver den en)"))
         if tag == "HEATING":
             # unit 0 = kW, unit 1 = W/m² floor area (docs/bsim-systems.md)
             f.heating_kw += _f(comp, "max_power") * (zone.floor_area / 1000 if field_text(comp, "unit") == "1" else 1)
@@ -219,7 +219,7 @@ def check_zone(model: Model, zone: ZoneInfo, room_type: str, klass: str | None =
         elif p_max == 0:
             lim = G.M2_PER_PERSON.get(r.room_type)
             out.add("fejl", "personer", "Ingen personer i zonen. Så kan brugstid, CO₂ og ventilation pr. person ikke vurderes.",
-                    lim[2] if lim else G.PERSON_HEAT_W[r.category][1], fix="Tilføj et personsystem (PEOPLE_LOAD) med dagprofil")
+                    lim[2] if lim else G.PERSON_HEAT_W[r.category][1], fix="Tilføj et personsystem: add_system kind=people")
         else:
             m2pp = area / p_max
             lim = G.M2_PER_PERSON.get(r.room_type)
@@ -273,14 +273,14 @@ def check_zone(model: Model, zone: ZoneInfo, room_type: str, klass: str | None =
         else:
             out.add("ok", "udstyr", "")
     elif eq == 0 and r.category != "bolig":
-        out.add("advarsel", "udstyr", "Ingen udstyrsbelastning i zonen.", fix="Tilføj EQUIPMENT")
+        out.add("advarsel", "udstyr", "Ingen udstyrsbelastning i zonen.", fix="Tilføj udstyr: add_system kind=equipment")
 
     # lighting
     if r.category != "bolig":
         lo, hi, ref = G.LIGHTING_W_M2
         lw = max(f.lighting_w) / area if area and f.lighting_w else 0.0
         if lw == 0:
-            out.add("advarsel", "belysning", "Ingen belysning i zonen.", ref, "Tilføj LIGHTING")
+            out.add("advarsel", "belysning", "Ingen belysning i zonen.", ref, "Tilføj belysning: add_system kind=lighting")
         elif lw > hi * 1.25:
             out.add("advarsel", "belysning", f"Belysning {_fmt(lw)} W/m²; LED 4-6, lysstofrør 6-8 W/m². "
                     "Felterne task/general er kW for hele zonen, ikke kW/m².", ref, "LIGHTING/task, general")
@@ -307,7 +307,7 @@ def check_zone(model: Model, zone: ZoneInfo, room_type: str, klass: str | None =
             pass
         elif vmax == 0 and not venting:
             out.add("fejl", "ventilation", "Ingen ventilation eller udluftning i brugstiden.",
-                    G.LS_PER_PERSON_REF[r.category], "Tilføj VENTILATION med FAN, eller VENTING")
+                    G.LS_PER_PERSON_REF[r.category], "Tilføj add_system kind=ventilation (med FAN) eller kind=venting")
         elif per_person < need - 0.05:
             out.add("advarsel" if venting else "fejl", "ventilation",
                     f"Mekanisk ventilation {_fmt(per_person)} l/s pr. person (laveste i brugstiden, {_fmt(vmin, 0)} l/s); "
@@ -332,7 +332,7 @@ def check_zone(model: Model, zone: ZoneInfo, room_type: str, klass: str | None =
     winter_lo = r.temperature["vinter"][0]
     winter_hi = r.temperature["vinter"][1]
     if "HEATING" not in f.systems and "FLOORHT" not in f.systems:
-        out.add("fejl", "opvarmning", "Ingen aktiv opvarmning i zonen.", fix="Tilføj et HEATING-system")
+        out.add("fejl", "opvarmning", "Ingen aktiv opvarmning i zonen.", fix="Tilføj opvarmning: add_system kind=heating")
     elif not hs:
         out.add("advarsel", "opvarmning", "Opvarmningen er aldrig aktiv" + (" i brugstiden" if use else "") + " (skemaet matcher ikke).",
                 fix="HEATING-systemets SCHEDULE/TIME_DEFINITION")

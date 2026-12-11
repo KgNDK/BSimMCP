@@ -1,6 +1,6 @@
 [project]
 name = "bsim-mcp"
-version = "0.5.0"
+version = "0.5.2"
 description = "MCP server that lets Claude read, change and simulate BSim models via BSimCLI"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,6 +13,9 @@ dependencies = [
     "access-parser==0.0.6",
     "python-docx>=1.1",
     "matplotlib>=3.8",
+    "ifcopenshell>=0.8",
+    "pdfplumber>=0.11",
+    "pypdfium2>=4",
 ]
 
 [project.scripts]

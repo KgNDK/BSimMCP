@@ -1,0 +1,228 @@
+{
+ "meta": {
+  "scope": "HEAT_SYS (HEATING + HEATING_CTRL/FLOOR_HEAT_CTRL), COOL_SYS (COOLING + HEATING_CTRL/FAN_COIL_CTRL), FLOORHT_SYS (FLOOR_HT + FLOOR_HT_CTRL + FHT_DATA), HEAT_PUMP_SYS (HEAT_PUMP + HP_CMP + DAY_PROFILE)",
+  "root": "C:\\Development\\BSim (read-only); paths below are relative to it",
+  "xml_rules": [
+   "Field order = _pm()/_p[] order in DISMDL/CMPCTL2.h; reader looks fields up by tag name (Step/STEP.CPP:833 xrSTEPref, :545 rSTEPenum), writer emits in _p[] order.",
+   "Enums: value must match the list exactly (case-insensitive); an unknown OR missing enum tag raises STEPerror 'Unknown enumeration' (Step/STEP.CPP:545-560). Always write every enum field.",
+   "Refs: '#n' or '$'; a ref whose target has the wrong type gives RefError (Step/STEP.CPP:846-848). All refs in this spec are single refs.",
+   "Tag registration DISMDL/CMPCTL2.cpp:1766 HEATING, :1767 HEATING_CTRL, :1776 COOLING, :1795 FLOOR_HEAT_CTRL, :1797 FAN_COIL_CTRL, :1799 FLOOR_HT, :1800 FLOOR_HT_CTRL, :1801 FHT_DATA (no supertype), :1803 HEAT_PUMP, :1804 HP_CMP (no supertype).",
+   "SYSTEM.system_type enum list DISMDL/SYST.cpp:106-124 (.HEAT_SYS. .COOL_SYS. .FLOORHT_SYS. .HEAT_PUMP_SYS. are among them)."
+  ]
+ },
+ "systems": [
+  {
+   "system_type": ".HEAT_SYS.",
+   "component": "HEATING",
+   "owner": ["THERMAL_ZONE/has_service"],
+   "controls": [
+    {"tag": "HEATING_CTRL", "meaning": "Convective/radiant room heater. Outdoor-compensated available power, thermostat on operative temp of sensor zone (or own zone).", "source": "TSBI5/SIMREG.CPP:288-300 (dispatch), :396-433 SetupHeat, :435-511 RegHeat"},
+    {"tag": "FLOOR_HEAT_CTRL", "meaning": "Simple floor/ceiling heating (power based, no water model) using the HEATING component: same outdoor-compensated power curve as HEATING_CTRL, but stops when own-zone operative temp >= set_point OR floor sensor temp >= max_surf_temp. Radiant part (1-part_to_air) is injected as a heat source inside the destination construction at the interface before 'layer' (if layer>=1) or as floor radiation (qsfloor) if layer<=0. If HEATING.max_power < 0 the same object works as radiant COOLING (registered in pCool, stops when top<=set_point or sensor temp < max_surf_temp). Optional user COM regulation via prog_id.", "source": "TSBI5/SIMREG.CPP:294-297 -> TSBI5/FloorHt.cpp:18-58 SetupFloorHeat, :60-128 RegFloorHeat, :130-185 CoRegFloorHeat (prog_id)"}
+   ],
+   "build_checks": [
+    "Every SCHEDULE needs has_control and has_time_definition, time must be active, system needs >=1 schedule (TSBI5/SIMBUILD.CPP:236-278 CheckSystem).",
+    "HEATING_CTRL: te_min == design_temp -> error 'HeatCoolCtrl: Illegal Te Min = Design Temp' (TSBI5/SIMZONE.CPP:207-215); sensor kept only if it is a THERMAL_ZONE (:216-217).",
+    "FLOOR_HEAT_CTRL: te_min == design_temp -> error (TSBI5/SIMZONE.CPP:221-232); prog_id non-empty -> CoCreateInstance(IHtCtrl), silently ignored if not registered (:234-252); destination must be a CONSTRUCTION that has a FACE_SIDE in this zone with area > 0.001, else error 'FloorHeatCtrl: Missing Destination, source outside the construction or area < 0.001' (:254-265, :292-295); layer <= 0 is accepted (no embedded source) (:271-272); 1 <= layer < number of layers -> heat source set up (:273-290); layer >= number of layers -> the same 'Missing Destination' error.",
+    "Central HEATING adds |max_power| (kW, or W/m2*floor_area) to building qeDimHeat (TSBI5/SIMZONE.CPP:190-201)."
+   ],
+   "notes": "Control type is switched on at runtime (SIMREG.CPP:290-299); any other control type on a HEAT_SYS is silently ignored. FLOOR_HEAT_CTRL has no sensor-zone field: thermostat = own zone 'top'. Power fac = unit ? floor_area (net, SIMBUILD.CPP:745) : 1000 (FloorHt.cpp:34). HEATING.central only matters with PackCalc (external DLL, see HEAT_PUMP_SYS notes); the floor-heat path (FloorHt.cpp) never reads central."
+  },
+  {
+   "system_type": ".COOL_SYS.",
+   "component": "COOLING",
+   "owner": ["THERMAL_ZONE/has_service"],
+   "controls": [
+    {"tag": "HEATING_CTRL", "meaning": "Cooling with outdoor-compensated capacity: cools when sensor-zone operative temp > set_point; capacity from min_power (at te_min) to max_power (at design_temp), both negative.", "source": "TSBI5/SIMREG.CPP:513-530 SetupCool, :532-602 RegCool"},
+    {"tag": "FAN_COIL_CTRL", "meaning": "Fan-coil: cools when OWN zone operative temp > set_point; available capacity scales linearly with zone AIR temp: f0=(T_air - temp_coil)/(design_temp - temp_coil), power = clamp(f0*max_power, max_power..0) * factor * fac. No outdoor compensation, no sensor zone.", "source": "TSBI5/SIMREG.CPP:524-526, :604-660 RegFanCoil"}
+   ],
+   "build_checks": [
+    "Generic schedule/time checks (TSBI5/SIMBUILD.CPP:236-278).",
+    "Central COOLING adds |max_power| to qeDimCool (TSBI5/SIMZONE.CPP:176-188).",
+    "HEATING_CTRL on COOL_SYS: te_min == design_temp -> error (TSBI5/SIMZONE.CPP:207-215).",
+    "FAN_COIL_CTRL: NO build check at all (no branch in SIMZONE.CPP:205-297); design_temp == temp_coil gives division by zero at SIMREG.CPP:613."
+   ],
+   "notes": "SetupCool casts every control to HeatingCtrl to read SetPoint (SIMREG.CPP:515-518); works for FAN_COIL_CTRL only because factor/set_point are the first two members in both classes (CMPCTL2.h:1814-1818). Other control types (e.g. FLOOR_HEAT_CTRL) on COOL_SYS are silently ignored (switch default, SIMREG.CPP:527-528) although SIMZONE.CPP:220ff still checks a FLOOR_HEAT_CTRL destination. central + PackCalc: available capacity replaced by -qeCool*pcFrac (SIMREG.CPP:558-563, :620-625)."
+  },
+  {
+   "system_type": ".FLOORHT_SYS.",
+   "component": "FLOOR_HT",
+   "owner": ["THERMAL_ZONE/has_service"],
+   "controls": [
+    {"tag": "FLOOR_HT_CTRL", "meaning": "Water-based floor heating/cooling simulated by the external COM component BSimFht.dll (M. Scarpa model). Control holds two FHT_DATA blocks (heat_data, cool_data) with supply-water curves; each timestep BSimFht computes supply water temp and mass flow (CALC_WATER) and a 2D pipe/slab model gives the heat to the destination construction.", "source": "TSBI5/SIMREG.CPP:178-179, :262-271 SetupFloorHt (cast without type check), :273-284 RegFloorHt -> pFhtComp->StepFht; BSimFht/CalcWater.cpp:15-117; BSimFht/FloorHt.cpp:20-91; BSimFht/Interface.cpp:40-130"}
+   ],
+   "build_checks": [
+    "Generic schedule/time checks (TSBI5/SIMBUILD.CPP:236-278).",
+    "Per SCHEDULE: FLOOR_HT_CTRL.heat_data '$' -> error 'FloorHeat: Missing data for FloorhtCtrl' (TSBI5/SIMZONE.CPP:304-321). If heat_data is set, cool_data is dereferenced WITHOUT null check (:312-314) -> cool_data must also be set (else crash).",
+    "FLOOR_HT.destination must be a CONSTRUCTION with a FACE_SIDE in this zone, area > 0.001 (TSBI5/SIMZONE.CPP:327-339); 0 < layer < number of layers (:346-347); otherwise error 'FloorHeat: Missing Destination, source outside the construction or area < 0.001' (:423-425). layer 0 is therefore an ERROR here (unlike FLOOR_HEAT_CTRL).",
+    "BSimFht.dll must be registered (ProgID from GetSharedBSimComProgId(BSIM_REG_FLOORHT_SEC, BSIM_REG_FLOORHT_KEY)) and same debug/release build, else error 'Floor heat model BSimFht.dll is missing, or not registered.' (TSBI5/SIMZONE.CPP:357-398).",
+    "SetupFht failure -> error (TSBI5/SIMZONE.CPP:407-408)."
+   ],
+   "notes": "Simulation uses only one FLOOR_HT per zone (pFht, SIMREG.CPP:269). SetupFloorHt only runs if BSimFht loaded (SIMREG.CPP:264). FLOOR_HT_CTRL.has_mode and zone_sensor are NOT used by the simulation: FhtData mode is a runtime field initialised to HeatBasic (CMPCTL2.h FhtDataInit ~2180) and CALC_WATER forces cool mode to CoolBasic (CalcWater.cpp:20); the sensor zone comes from FhtData::GetSensor(), which is only set by the GUI dialog (DISMDL/FloorHt.cpp:548), so in BSimCLI the own zone is used (SIMZONE.CPP:310-314). Room temperature used for control = operative (TMode TMO default, CMPCTL2.h FhtDataInit; CalcWater.cpp:50,76). Pipe depth = sum of node thicknesses up to the pipe node (Interface.cpp:72-75)."
+  },
+  {
+   "system_type": ".HEAT_PUMP_SYS.",
+   "component": "HEAT_PUMP",
+   "owner": ["THERMAL_ZONE/has_service"],
+   "controls": [
+    {"tag": "DAY_PROFILE", "meaning": "Hourly percentage that scales the heat pump's room-heating capacity: qh_eff = 0.01*profile(hour) * VpEffHt() (kW).", "source": "TSBI5/HeatPump.cpp:75-77, :121; GUI pages DISMDL/HeatPump.cpp:396-399 (profList DAY_PROFILE)"}
+   ],
+   "build_checks": [
+    "Generic checks incl. DAY_PROFILE must be active (>=1 hour > 0) (TSBI5/SIMBUILD.CPP:247-256).",
+    "has_component '$' -> 'Missing Heat Pump'; heating or dhw '$' -> 'Undefined Heat Pump' (TSBI5/SIMZONE.CPP:562-575). BOTH HP_CMP refs required.",
+    "Any HEAT_PUMP_SYS sets building heat_pump=true (TSBI5/SIMZONE.CPP:579) which then requires a DIS_PROJECT with has_design_parm (design heat loss) -> else 'Default Heatloss Parameters is missing (used by Heat Pump)' or 'Missing DisProject object' (TSBI5/SIMBUILD.CPP:1394-1428)."
+   ],
+   "notes": "Pure POST-PROCESSING: SetupSystems only remembers hpSys (SIMREG.CPP:205-207); after each hour HeatPumpOut (SIMBUILD.CPP:2552-2554 -> HeatPump.cpp:70-153) computes heat delivered by the HP (qhp, qhp_sum) and electricity (qhp_el) from the zone's already-computed heating demand; it does NOT change zone temperatures or heat balance. Output logged in LOG97.CPP:509-510. DHW demand qw is hard-coded 0 (HeatPump.cpp:81), so the dhw HP_CMP only influences the COMB split (part_adj) -> effectively inert. Demand basis by heating.has_type_warm: HP_ROOM = Q_HEAT+|Q_COOL| of zone, HP_INLET = ventilation heating coil vp.qh[3], HP_HEAT = Q_HEAT (HeatPump.cpp:84-96). Coupling with HEATING/COOLING/VENTILATION 'central' is NOT via HEAT_PUMP_SYS: central couples to PackCalc (external DLL, pCalc.IsHeatPumpActive/IsCoolingActive; init TSBI5/TSBI5.CPP:386-405; sizing TSBI5/PCalcSup.cpp InitZonePackCalc ~16-60; hourly SimHeatPumpSystem/SimRefrigSystem PCalcSup.cpp:175-181; HEATING capacity capped to QeHeat*pcFrac SIMREG.CPP:412-418, :463-468)."
+  }
+ ],
+ "objects": {
+  "HEATING": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Heating<n> (AutoId)"},
+    {"name": "max_power", "kind": "number", "default": "1.0", "unit": "kW if unit=0, W/m2 floor if unit=1", "meaning": "Max power at design_temp. With FLOOR_HEAT_CTRL a negative value turns it into radiant cooling.", "source": "DISMDL/CMPCTL2.cpp:101; TSBI5/FloorHt.cpp:30-54"},
+    {"name": "fixed_part", "kind": "number", "default": "0.0", "unit": "-", "meaning": "Share of available power always delivered in the schedule period.", "source": "TSBI5/SIMREG.CPP:410; FloorHt.cpp:35"},
+    {"name": "part_to_air", "kind": "number", "default": "0.6", "unit": "-", "meaning": "Convective share; rest radiant (or embedded source for FLOOR_HEAT_CTRL).", "source": "FloorHt.cpp:109-111"},
+    {"name": "unit", "kind": "int", "values": ["0", "1"], "default": "0 (checkbox state; constructor 0)", "meaning": "0 = kW absolute, 1 = W/m2 net floor area", "source": "CMPCTL2.cpp:104; heating.cpp:241"},
+    {"name": "central", "kind": "bool", "default": ".F.", "meaning": "Supplied by PackCalc central plant", "source": "CMPCTL2.cpp:105; heating.cpp:242"}
+   ],
+   "defaults_source": "DISMDL/heating.cpp:365-377 CHeatingPage::OnNew; constructor DISMDL/CMPCTL2.h ~244-250"
+  },
+  "COOLING": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Cooling<n>"},
+    {"name": "max_power", "kind": "number", "default": "-1.0", "unit": "kW or W/m2 (unit), negative", "source": "DISMDL/heating.cpp:1686"},
+    {"name": "part_to_air", "kind": "number", "default": "0.6", "unit": "-"},
+    {"name": "unit", "kind": "int", "values": ["0", "1"], "default": "0"},
+    {"name": "central", "kind": "bool", "default": ".F."}
+   ],
+   "defaults_source": "DISMDL/heating.cpp:1680-1692 CCoolingPage::OnNew; fields CMPCTL2.h:708, CMPCTL2.cpp:383-393"
+  },
+  "HEATING_CTRL": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "HeatCtrl<n> / CoolCtrl<n>"},
+    {"name": "factor", "kind": "number", "default": "1.0", "unit": "-"},
+    {"name": "set_point", "kind": "number", "default": "25.0", "unit": "degC operative"},
+    {"name": "design_temp", "kind": "number", "default": "heat -12.0 / cool 26.0", "unit": "degC outdoor"},
+    {"name": "min_power", "kind": "number", "default": "heat 0.5 / cool -0.5", "unit": "as max_power"},
+    {"name": "te_min", "kind": "number", "default": "heat 17.0 / cool 10.0", "unit": "degC outdoor"},
+    {"name": "sensor", "kind": "ref", "ref": "single", "target": ["THERMAL_ZONE"], "default": "$"}
+   ],
+   "defaults_source": "DISMDL/heating.cpp:795-812 CHeatingCtrlPage::OnNew (heat/cool variant); fields CMPCTL2.h:270, CMPCTL2.cpp:123-135",
+   "example": {"file": "Tests/Models/TestroomCooling/TestroomCooling.disxml", "xml": "<HEATING_CTRL rid=\"#904\"><id>FullCooling</id><factor>1</factor><set_point>-100</set_point><design_temp>30</design_temp><min_power>-1</min_power><te_min>10</te_min><sensor>$</sensor></HEATING_CTRL>"}
+  },
+  "FLOOR_HEAT_CTRL": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "FloorHeatCtrl<n>"},
+    {"name": "factor", "kind": "number", "default": "1.0", "unit": "-", "meaning": "Multiplies available power (dialog limits 0..1).", "source": "TSBI5/FloorHt.cpp:35,92; heating.cpp:891"},
+    {"name": "set_point", "kind": "number", "default": "25.0", "unit": "degC (own zone operative)", "meaning": "Heating off when top >= set_point (cooling: off when top <= set_point).", "source": "FloorHt.cpp:71,76"},
+    {"name": "design_temp", "kind": "number", "default": "-12.0", "unit": "degC outdoor", "meaning": "Outdoor temp giving max_power.", "source": "FloorHt.cpp:23-32"},
+    {"name": "min_power", "kind": "number", "default": "1.0", "unit": "same as HEATING.max_power (kW or W/m2)", "meaning": "Power at te_min.", "source": "FloorHt.cpp:28-32"},
+    {"name": "te_min", "kind": "number", "default": "17.0", "unit": "degC outdoor", "meaning": "Outdoor temp giving min_power; must differ from design_temp.", "source": "FloorHt.cpp:23; SIMZONE.CPP:225-232"},
+    {"name": "max_surf_temp", "kind": "number", "default": "20.0", "unit": "degC", "meaning": "Heating stops when floor sensor temp >= this; in cooling mode (max_power<0) stops when sensor temp < this. Sensor temp = thermal-delay sensor if active, else surface temp of destination face side.", "source": "FloorHt.cpp:66-78"},
+    {"name": "layer", "kind": "int", "default": "0 (constructor; OnNew does not set it)", "meaning": "0-based layer index in the destination construction counted from the zone-facing side (layer 0 = surface layer). Source is placed at the interface between layer-1 and layer (last node of layer-1). <=0: no embedded source, radiant part goes to floor radiation qsfloor. Must be < number of layers.", "source": "SIMZONE.CPP:271-276; TSBI5/TrmDelay.cpp:16-42; dialog list order heating.cpp:1089-1133"},
+    {"name": "l", "kind": "number", "default": "1.0", "unit": "m", "meaning": "'Floor Sensor Placement' L: length of the thermal-delay path for the sensor (only used if 0.005 < ls <= l).", "source": "DISMDL/DisMdl.rc:1090; TrmDelay.cpp:51-62; SIMZONE.CPP:282"},
+    {"name": "ls", "kind": "number", "default": "0.5", "unit": "m", "meaning": "'Floor Sensor Placement' Ls: sensor position along L; if 0.005 < ls <= l a delay network of n0+n1+4 nodes is built, else the sensor is the source node temperature.", "source": "TrmDelay.cpp:53-69"},
+    {"name": "prog_id", "kind": "text", "default": "\"\" ((None))", "meaning": "COM ProgID of a user regulation implementing IHtCtrl (values listed from registry BSIM_REG_SECTION); empty = built-in regulation.", "source": "heating.cpp:995-1003, 1137-1160; SIMZONE.CPP:234-252; FloorHt.cpp:160-164"},
+    {"name": "rs", "kind": "number", "default": "0.0", "unit": "m2K/W", "meaning": "Sensor resistance for the delay network; used when the COM Setup() returns ~0 (always when prog_id empty).", "source": "SIMZONE.CPP:281-282; DisMdl.rc:1090"},
+    {"name": "destination", "kind": "ref", "ref": "single", "target": ["CONSTRUCTION"], "default": "$ (must be set: a construction bounding this zone)", "source": "CMPCTL2.cpp:989; heating.cpp:1392; SIMZONE.CPP:254-265"}
+   ],
+   "defaults_source": "DISMDL/heating.cpp:1376-1398 CFloorHeatCtrlPage::OnNew; constructor DISMDL/CMPCTL2.h:1756-1771",
+   "example": {"file": "BSimFht/New_test.xml", "xml": "<FLOOR_HEAT_CTRL rid=\"#108\"><id>FloorHeatCtrl153</id><factor>1</factor><set_point>25</set_point><design_temp>-12</design_temp><min_power>1</min_power><te_min>17</te_min><max_surf_temp>20</max_surf_temp><layer>1</layer><l>1</l><ls>0.5</ls><prog_id></prog_id><rs>0</rs><destination>#56</destination></FLOOR_HEAT_CTRL>", "system": "<SYSTEM rid=\"#92\"><id>Heating</id><active>0</active><has_component>#106</has_component><has_schedule>#107</has_schedule><system_type>.HEAT_SYS.</system_type></SYSTEM>", "component": "<HEATING rid=\"#106\"><id>Heating152</id><max_power>1</max_power><fixed_part>0</fixed_part><part_to_air>0.6</part_to_air><unit>0</unit></HEATING>", "schedule": "<SCHEDULE rid=\"#107\"><id></id><has_control>#108</has_control><has_time_definition>#97</has_time_definition></SCHEDULE>", "time": "<TIME_DEFINITION rid=\"#97\"><id>Always</id><hour>1-24</hour><day>1-7</day><week>1-53</week><month>1-12</month><tariff_class>0</tariff_class><protect>0</protect></TIME_DEFINITION>", "destination": "<CONSTRUCTION rid=\"#56\"><id>Const31</id><displacement>0</displacement><hz0>0</hz0><sfb></sfb><u_value>0.252565</u_value><exposure>0</exposure><represented_by>#51</represented_by><includes_segments>#57</includes_segments><has_finish>#58 #59</has_finish><thickness>0.295</thickness><u_value>0.252565</u_value><of_type>#60</of_type><has_thermal_bridge></has_thermal_bridge></CONSTRUCTION>", "owner": "<THERMAL_ZONE rid=\"#5\"><id>ThermalZone61</id>...<has_service>#91 #92 #93</has_service></THERMAL_ZONE>", "caveat": "Old file: HEATING lacks <central> (reader then gives false); SYSTEM.active written as 0/1 here."}
+  },
+  "FAN_COIL_CTRL": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "FanCoilCtrl<n>"},
+    {"name": "factor", "kind": "number", "default": "1.0", "unit": "-", "meaning": "Multiplies capacity.", "source": "TSBI5/SIMREG.CPP:618"},
+    {"name": "set_point", "kind": "number", "default": "25.0", "unit": "degC (own zone operative)", "meaning": "Cooling only when Top() > set_point; also regulation target TiTemp(set_point).", "source": "SIMREG.CPP:608, 633"},
+    {"name": "design_temp", "kind": "number", "default": "26.0", "unit": "degC zone AIR temp", "meaning": "Air temp at which full max_power is available.", "source": "SIMREG.CPP:613-615"},
+    {"name": "temp_coil", "kind": "number", "default": "5.0", "unit": "degC", "meaning": "Coil temperature ('T Cool'); capacity 0 when air temp = temp_coil.", "source": "SIMREG.CPP:613; DisMdl.rc:1126"}
+   ],
+   "defaults_source": "DISMDL/heating.cpp:2021-2036 CFanCoilCtrlPage::OnNew; constructor CMPCTL2.h:1835-1842",
+   "example": {"file": "Tests/Models/TestroomCooling/TestroomCooling.disxml", "xml": "<FAN_COIL_CTRL rid=\"#914\"><id>FullFanCoil</id><factor>1</factor><set_point>-100</set_point><design_temp>-150</design_temp><temp_coil>-200</temp_coil></FAN_COIL_CTRL>", "system": "<SYSTEM rid=\"#911\"><id>FanCoil</id><active>1</active><has_component>#912</has_component><has_schedule>#913</has_schedule><system_type>.COOL_SYS.</system_type></SYSTEM>", "component": "<COOLING rid=\"#912\"><id>FanCoil1kW</id><max_power>-1</max_power><part_to_air>0.6</part_to_air><unit>0</unit><central>.F.</central></COOLING>", "schedule": "<SCHEDULE rid=\"#913\"><id></id><has_control>#914</has_control><has_time_definition>#905</has_time_definition></SCHEDULE>", "time": "<TIME_DEFINITION rid=\"#905\"><id>AllYear</id><hour>1-24</hour><day>1-7</day><week>1-53</week><month>1-12</month><tariff_class>0</tariff_class><protect>0</protect></TIME_DEFINITION>", "caveat": "Test fixture with extreme values (always full cooling); not realistic defaults."}
+  },
+  "FLOOR_HT": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Floor Heating<n>"},
+    {"name": "max_area", "kind": "number", "default": "10.0", "unit": "m2", "meaning": "Maximum area per circuit; circuits = int(area/max_area)+1; <=0 -> 10 used.", "source": "BSimFht/Interface.cpp:78-79; DisMdl.rc group 'Maximum Area per Circuit, m2' (edit IDC_PIPE_LAYOUT)"},
+    {"name": "size1", "kind": "number", "default": "0.0", "unit": "m", "meaning": "Only .G_TYPE.: metal plate thickness.", "source": "DISMDL/FloorHt.cpp:163-170; Interface.cpp:88"},
+    {"name": "size2", "kind": "number", "default": "0.0", "unit": "W/mK", "meaning": "Only .G_TYPE.: plate thermal conductivity.", "source": "FloorHt.cpp:168; Interface.cpp:88"},
+    {"name": "pipe_dist", "kind": "number", "default": "0.3", "unit": "m", "meaning": "Pipe spacing c/c.", "source": "Interface.cpp:80; BSimFht/Gtp.cpp:49"},
+    {"name": "pipe_ext_diam", "kind": "number", "default": "0.015", "unit": "m", "meaning": "Pipe external diameter (dialog member m_intd / IDC_PIPE_INTD, label 'Ext. Diameter, m').", "source": "Interface.cpp:81; Gtp.cpp:52,91"},
+    {"name": "pipe_wall_thick", "kind": "number", "default": "0.001", "unit": "m", "meaning": "Pipe wall thickness.", "source": "Interface.cpp:82"},
+    {"name": "pipe_wall_thc", "kind": "number", "default": "0.7", "unit": "W/mK", "meaning": "Pipe wall conductivity.", "source": "Interface.cpp:83"},
+    {"name": "layer", "kind": "int", "default": "0 (constructor; OnNew does not set it) -> must be set to >=1", "meaning": "0-based layer index in destination construction counted from the zone-facing side; pipes at the interface between layer-1 and layer; valid 1..nlay-1 else build error.", "source": "TSBI5/SIMZONE.CPP:346-347; TrmDelay.cpp:16-42; DISMDL/FloorHt.cpp:355-401, 412-419"},
+    {"name": "has_pipe_surf_type", "kind": "enum", "values": [".OTHER_TYPE.", ".G_TYPE."], "default": ".OTHER_TYPE.", "meaning": "Slab kind: OTHER_TYPE = 'Others' (generic slab), G_TYPE = metal heat-distribution plate under floor covering (needs size1,size2).", "source": "DISMDL/CMPCTL2.cpp:38-42, 1103; Interface.cpp:69-70"},
+    {"name": "destination", "kind": "ref", "ref": "single", "target": ["CONSTRUCTION"], "default": "$ (must be set)", "meaning": "Construction (floor/ceiling) bounding the zone in which pipes are embedded.", "source": "CMPCTL2.cpp:1104; SIMZONE.CPP:327-339"}
+   ],
+   "defaults_source": "DISMDL/FloorHt.cpp:297-312 CFloorHt::OnBnClickedNew; constructor DISMDL/CMPCTL2.h:2014-2029",
+   "example": {"file": "BSimFht/New_test.xml", "xml": "<FLOOR_HT rid=\"#94\"><id>Floor Heating62</id><max_area>0</max_area><size1>0.0003</size1><size2>300</size2><pipe_dist>0.2</pipe_dist><pipe_ext_diam>0.025</pipe_ext_diam><pipe_wall_thick>0.002</pipe_wall_thick><pipe_wall_thc>0.7</pipe_wall_thc><layer>1</layer><has_pipe_surf_type>.G_TYPE.</has_pipe_surf_type><destination>#22</destination></FLOOR_HT>", "system": "<SYSTEM rid=\"#91\"><id>Floor Heating</id><active>1</active><has_component>#94</has_component><has_schedule>#95</has_schedule><system_type>.FLOORHT_SYS.</system_type></SYSTEM>", "schedule": "<SCHEDULE rid=\"#95\"><id></id><has_control>#96</has_control><has_time_definition>#97</has_time_definition></SCHEDULE>", "destination": "<CONSTRUCTION rid=\"#22\"><id>Const6</id><displacement>0</displacement><hz0>0</hz0><sfb></sfb><u_value>0.250039</u_value><exposure>0</exposure><represented_by>#15</represented_by><includes_segments></includes_segments><has_finish>#23 #24</has_finish><thickness>0.295</thickness><u_value>0.250039</u_value><of_type>#25</of_type><has_thermal_bridge></has_thermal_bridge></CONSTRUCTION>", "caveat": "Only current-schema example in the repo. BSimFht/Models/*.xml (GulvvarmeTest4/5, 'GV - Ht - Cl*.xml') use an OBSOLETE schema (pipe_int_diam, size3, has_pipe_layout .SNAKE., has_pipe_surf_type .X1_TYPE./.A_TYPE.; FLOOR_HT_CTRL with max_water_temp/heating_mode) and would fail to load (unknown enum)."}
+  },
+  "FLOOR_HT_CTRL": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Floor Heat Control<n>"},
+    {"name": "has_mode", "kind": "enum", "values": [".COOL_BASIC.", ".HEAT_BASIC.", ".H_SUP.", ".H_AV."], "default": ".COOL_BASIC. (constructor; never set by GUI)", "meaning": "Not read by the simulation (no HasMode() call in TSBI5/BSimFht). GUI labels: Cooling Basic, Heating Basic, H-supply Op-Outd, H-av Op-Outd (DisMdl.rc:5881-5890).", "source": "CMPCTL2.cpp:44-50, 1133; CMPCTL2.h:2109"},
+    {"name": "heat_data", "kind": "ref", "ref": "single", "target": ["FHT_DATA"], "default": "#new FHT_DATA id 'Heat' (required)", "source": "CMPCTL2.cpp:1134; DISMDL/FloorHt.cpp:840-842"},
+    {"name": "cool_data", "kind": "ref", "ref": "single", "target": ["FHT_DATA"], "default": "#new FHT_DATA id 'Cool' (required)", "source": "CMPCTL2.cpp:1135; FloorHt.cpp:854-856"},
+    {"name": "zone_sensor", "kind": "ref", "ref": "single", "target": ["THERMAL_ZONE"], "default": "$", "meaning": "Intended sensor zone; only propagated by the GUI dialog at runtime (FloorHt.cpp:548); the simulation in BSimCLI uses the own zone.", "source": "CMPCTL2.cpp:1136; SIMZONE.CPP:310-314"}
+   ],
+   "defaults_source": "DISMDL/FloorHt.cpp:835-872 CFloorHtCtrl::OnBnClickedNew; constructor CMPCTL2.h:2106-2114",
+   "example": {"file": "BSimFht/New_test.xml", "xml": "<FLOOR_HT_CTRL rid=\"#96\"><id>Floor Heat Control228</id><has_mode>.COOL_BASIC.</has_mode><heat_data>#156</heat_data><cool_data>#157</cool_data><zone_sensor>$</zone_sensor></FLOOR_HT_CTRL>"}
+  },
+  "FHT_DATA": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Heat / Cool"},
+    {"name": "set_point", "kind": "number", "default": "heat 22.0 / cool 26.0", "unit": "degC (room operative)", "meaning": "Heat when room temp < set_point; cool when > set_point. Also reference for auto_switch.", "source": "BSimFht/CalcWater.cpp:29,39,51,77"},
+    {"name": "max_water_temp", "kind": "number", "default": "heat 40.0 / cool 23.0", "unit": "degC", "meaning": "Supply water temp when outdoor <= min_out_temp.", "source": "CalcWater.cpp:57-58, 83-84"},
+    {"name": "min_out_temp", "kind": "number", "default": "heat -5.0 / cool 24.0", "unit": "degC outdoor", "source": "CalcWater.cpp:57-63"},
+    {"name": "min_water_temp", "kind": "number", "default": "heat 25.0 / cool 16.0", "unit": "degC", "meaning": "Supply water temp when outdoor >= max_out_temp (linear in between).", "source": "CalcWater.cpp:65-66, 91-92"},
+    {"name": "max_out_temp", "kind": "number", "default": "heat 15.0 / cool 33.0", "unit": "degC outdoor", "source": "CalcWater.cpp:60-66"},
+    {"name": "design_flow_rate", "kind": "number", "default": "0.1", "unit": "kg/s", "meaning": "Water mass flow when the mode is calling.", "source": "CalcWater.cpp:53,79; DisMdl.rc label 'Design Flow (kg/s)'; BSimFht user reference"},
+    {"name": "auto_switch", "kind": "bool", "default": ".F.", "meaning": "If .T., mode only allowed when 24h mean outdoor temp < set_point+delta_temp (heat) / > set_point+delta_temp (cool).", "source": "CalcWater.cpp:25-43; Interface.cpp:47-58"},
+    {"name": "delta_temp", "kind": "number", "default": "-0.5", "unit": "K", "meaning": "Offset for auto_switch.", "source": "CalcWater.cpp:29,39"},
+    {"name": "delta_dp_temp", "kind": "number", "default": "heat -10.0 / cool -5.0", "unit": "K", "meaning": "Cooling only: supply temp >= zone air dew point + delta_dp_temp. Unused for heating.", "source": "CalcWater.cpp:68"},
+    {"name": "active", "kind": "bool", "default": ".T.", "meaning": "Mode enabled. If both active, heating block runs last and overrides.", "source": "CalcWater.cpp:25,35,73"}
+   ],
+   "defaults_source": "DISMDL/FloorHt.cpp:840-866 (heat via dialog m_* vars + PutData, cool set directly); constructor CMPCTL2.h FhtData ~2186-2200 (all 0/.F.)",
+   "example": {"file": "BSimFht/New_test.xml", "xml": "<FHT_DATA rid=\"#156\"><id>Heat</id><set_point>22</set_point><max_water_temp>40</max_water_temp><min_out_temp>-5</min_out_temp><min_water_temp>25</min_water_temp><max_out_temp>15</max_out_temp><design_flow_rate>0.1</design_flow_rate><auto_switch>.T.</auto_switch><delta_temp>-10</delta_temp><delta_dp_temp>0.5</delta_dp_temp><active>.T.</active></FHT_DATA>\n<FHT_DATA rid=\"#157\"><id>Cool</id><set_point>26</set_point><max_water_temp>20</max_water_temp><min_out_temp>20</min_out_temp><min_water_temp>15</min_water_temp><max_out_temp>30</max_out_temp><design_flow_rate>0.2</design_flow_rate><auto_switch>.T.</auto_switch><delta_temp>-10</delta_temp><delta_dp_temp>0.5</delta_dp_temp><active>.T.</active></FHT_DATA>"}
+  },
+  "HEAT_PUMP": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "Heat Pump<n> (AutoId uses INFILTRATION counter)"},
+    {"name": "has_type", "kind": "enum", "values": [".HP_TYPE_DHW.", ".HP_TYPE_ROOM.", ".HP_TYPE_COMB.", ".HP_TYPE_DUO."], "default": ".HP_TYPE_ROOM.", "meaning": "Domestic Hot Water / Room Heating / Combined / Duo. DHW: no room-heating output; ROOM: no DHW output; COMB: DHW share capped at maxDhw=0.5 and room capacity reduced by it; DUO: treated like separate units (no special case).", "source": "CMPCTL2.cpp:52-58, 1241; HeatPump.cpp(TSBI5):112-113,122,135; DISMDL/HeatPump.cpp:191-197; DisMdl.rc DLGINIT ~7056-7063"},
+    {"name": "heating", "kind": "ref", "ref": "single", "target": ["HP_CMP"], "default": "#new HP_CMP (required)", "source": "CMPCTL2.cpp:1242; DISMDL/HeatPump.cpp:293-295"},
+    {"name": "dhw", "kind": "ref", "ref": "single", "target": ["HP_CMP"], "default": "#new HP_CMP (required)", "source": "CMPCTL2.cpp:1243; DISMDL/HeatPump.cpp:294-297"}
+   ],
+   "defaults_source": "DISMDL/HeatPump.cpp:285-300 CHeatPumpPage::OnBnClickedNew",
+   "example": {"file": null, "xml": null, "note": "No BSim HEAT_PUMP_SYS / HP_CMP instance exists in any *.xml/*.disxml/*.bsimxml under C:\\Development\\BSim incl. .claude/worktrees. DISVIEW/ArealTest_be06.xml has a <HEAT_PUMP> of the unrelated Be06 schema (a_frac, room_heating, .VP_DUO.) - do not use."}
+  },
+  "HP_CMP": {
+   "fields": [
+    {"name": "id", "kind": "text", "default": "\"\" (constructor; GUI never sets it)"},
+    {"name": "nom_eff", "kind": "number", "default": "0.0", "unit": "kW", "meaning": "Nominal heat output at test temps.", "source": "DisMdl.rc:1289ff label 'Nom. Effect, kW'; CMPCTL2.h HpCmp::EffUsed"},
+    {"name": "nom_cop", "kind": "number", "default": "0.0", "unit": "-", "meaning": "Nominal COP at test temps.", "source": "CMPCTL2.h HpCmp::EffUsed/CopCor"},
+    {"name": "rel_cop50", "kind": "number", "default": "0.0", "unit": "-", "meaning": "COP at 50% load relative to nominal; part-load correction ny for room heating (0 => ny floored at 0.01 at low load). GUI field disabled for dhw.", "source": "TSBI5/HeatPump.cpp:130-131; DisMdl.rc:1301,1325"},
+    {"name": "temp_cold", "kind": "number", "default": "0.0", "unit": "degC", "meaning": "Cold-side test temperature.", "source": "CMPCTL2.h HpCmp::TC/DTC; DisMdl.rc 'Test Temp., degC'"},
+    {"name": "temp_warm", "kind": "number", "default": "0.0", "unit": "degC", "meaning": "Warm-side test temperature.", "source": "CMPCTL2.h HpCmp::TW"},
+    {"name": "has_type_warm", "kind": "enum", "values": [".HP_ROOM.", ".HP_INLET.", ".HP_HEAT."], "default": ".HP_ROOM.", "meaning": "Warm side (heating cmp only): Room Air / Inlet Air (ventilation heating coil) / Heating System; selects demand and COP formula.", "source": "CMPCTL2.cpp:67-72, 1583; TSBI5/HeatPump.cpp:84-96; CMPCTL2.cpp:1355-1380 CopHt"},
+    {"name": "has_type_cold", "kind": "enum", "values": [".HP_GROUND.", ".HP_OUTLET.", ".HP_OUTDOOR."], "default": ".HP_GROUND.", "meaning": "Source: Ground Coil / Outlet (exhaust) Air / Outdoor Air.", "source": "CMPCTL2.cpp:60-65, 1585; TSBI5/HeatPump.cpp:106"}
+   ],
+   "defaults_source": "No OnNew values: DISMDL/HeatPump.cpp:292-297 creates bare HpCmp -> constructor DISMDL/CMPCTL2.h:2407-2418 (all 0, enums index 0)",
+   "example": {"file": null, "xml": null}
+  },
+  "DAY_PROFILE": {"note": "Control for HEAT_PUMP_SYS; fields not covered here (see existing bsim-systems.md / other spec). Must have >=1 hour > 0 (SIMBUILD.CPP:247-256)."}
+ },
+ "corrections_to_existing_notes": [
+  "There is NO has_pipe_layout field (nor .SNAKE.) in the current schema; FLOOR_HT fields are id,max_area,size1,size2,pipe_dist,pipe_ext_diam,pipe_wall_thick,pipe_wall_thc,layer,has_pipe_surf_type,destination (CMPCTL2.h:1930). has_pipe_surf_type values are only .OTHER_TYPE./.G_TYPE.",
+  "FLOOR_HT_CTRL has no water-temp fields itself; they live in two FHT_DATA objects (heat_data, cool_data), both required.",
+  "HEAT_PUMP_SYS is not linked to the HEATING/COOLING 'central' flag; 'central' couples to PackCalc. HEAT_PUMP_SYS is post-processing only (qhp/qhp_el) and requires DIS_PROJECT.has_design_parm.",
+  "FLOOR_HEAT_CTRL with negative HEATING.max_power acts as radiant cooling (FloorHt.cpp:43-54); FAN_COIL_CTRL uses own-zone Top for on/off but zone AIR temp for capacity."
+ ],
+ "unconfirmed": [
+  "Exact physical meaning of FLOOR_HEAT_CTRL.l and ls beyond 'Floor Sensor Placement (m)' (DisMdl.rc:1090) and their use in HeatSource::Netp (TrmDelay.cpp:53-62) - interpreted as delay-path length and sensor position.",
+  "FLOOR_HT_CTRL OnNew: heat values are written via PutData into HeatData only if the dialog's curMode>0 at that moment (FloorHt.cpp:536, curMode set at :583-587); if curMode==0 they would overwrite CoolData. Defaults above assume the intended heat/cool split.",
+  "FhtData sensor zone in the GUI process: if the FLOOR_HT_CTRL dialog was opened in the same BSim session, SetSensor(zone_sensor) may persist into a GUI-run simulation; in BSimCLI it is always the own zone.",
+  "HEAT_PUMP has_type .HP_TYPE_DUO. has no explicit branch; behaviour = generic (both DHW and room parts) - inferred from HeatPump.cpp:112-135.",
+  "HP_CMP units for temp_cold/temp_warm assumed degC test temperatures from dialog labels; the COP model (CMPCTL2.cpp ~1262-1570) was not traced in full.",
+  "CONSTRUCTION subtypes (e.g. WINDOOR) would pass the ref type check for destination (MatchType with subtypes) but are not meaningful; only an opaque CONSTRUCTION with layers (of_type ... composed_of) works.",
+  "No real example of HEAT_PUMP_SYS/HP_CMP in the repo; no non-test FAN_COIL_CTRL example."
+ ]
+}
