@@ -313,3 +313,16 @@ Plan i `docs/plan-v0.5.1.md`, detaljer i `docs/ifc-drawings.md`. Lavet på grene
 - **Verificeret med BSimCLI 8.26.12.1:** Alle 29 kombinationer af system og styring er kørt på Testroom (`test_systems.py::test_real_run`). Hver gav OK, og den relevante resultatvariabel var forskellig fra 0:
   - qMixing, xLoad, WaterTempSupply/qHeatCool, qHeatPump/El, SolarShd, vbAngle, Shutter, VentOfrac og InVol
   - `set_control` er kørt på Office2
+
+### Ugeplan: set_week_schedule (2026-12-11)
+- **Ønske:** "kan vi også lave time schedule". Tid kunne i forvejen sættes pr. periode (`add_system`, `set_schedule`, `set_control new_schedule`), men ikke som en hel ugeplan i ét kald.
+- **Nyt værktøj:** `set_week_schedule(path, system, periods, close_weeks)`. Der er nu 46 værktøjer.
+  - Erstatter alle systemets perioder med listen i rækkefølge, og den første, der passer, vinder.
+  - Hver periode får egen tid og dagprofil, egne styringsværdier eller en anden styringstype, eller den beholder den nuværende styring.
+  - Uden `control` er den nuværende styrings værdier udgangspunktet, så natsænkning kun behøver `set_point`.
+  - Gamle skemaer, styringer og tider, som intet andet bruger, fjernes.
+  - Svaret viser timer pr. år pr. periode og advarer, når en periode aldrig kører.
+- **Rettelse:** `weeks` uden `months` tømmer nu standardmånederne i `add_system`, `set_control` og `set_week_schedule`. Før gav BSim's regel "måneder ELLER uger" drift hele året.
+- **Verificeret med BSimCLI 8.26.12.1:**
+  - Personer på hverdage 8-17 og lørdag 10-15 med 50 % giver netop halv last om lørdagen (`test_week_schedule_real_run`).
+  - Office2 med natsænkning, sommerlukning, ugeplan for personer og natkøling + VAV gav en OK kørsel.

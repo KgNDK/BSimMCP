@@ -427,10 +427,14 @@ def _time(m: Model, b: Builder, when: dict, time_id: str):
 
 
 def _when(default: dict, hours, days, months, weeks) -> dict:
+    """A time definition from the default and what is given. Weeks without months clear the
+    default's months: BSim matches months OR weeks, so months 1-12 would make it run all year."""
     when = dict(default)
+    if weeks not in (None, "") and months is None:
+        when["month"] = ""
     for f, v in (("hour", hours), ("day", days), ("month", months), ("week", weeks)):
         if v is not None:
-            when[f] = _check_tokens(f, str(v))
+            when[f] = _check_tokens(f, str(v)) if str(v) else ""
     return when
 
 
@@ -609,11 +613,7 @@ def _repair_people(m: Model, b: Builder, zone, system, comp, routed: dict, notes
 
 # ---- set_control ----------------------------------------------------------------------------------
 
-def set_control(m: Model, system_key: str, control: str | None, values: dict | None = None, *,
-                schedule: int = 1, new_schedule: bool = False, hours: str | None = None, days: str | None = None,
-                months: str | None = None, weeks: str | None = None, profile: str | None = None) -> tuple[Builder, dict]:
-    """Give a schedule of an existing system a new control of the chosen type (e.g. VAV instead of
-    constant volume), or add a schedule with its own time and control in front of the others."""
+def _system_of(m: Model, system_key: str):
     found = m.find(system_key)
     found = [e for e in found if e.tag == "SYSTEM"] or found
     if len(found) != 1 or found[0].tag != "SYSTEM":
@@ -626,6 +626,15 @@ def set_control(m: Model, system_key: str, control: str | None, values: dict | N
     comp = next(iter(m.refs(system, "has_component")), None)
     if comp is None:
         raise ModelError(f"{m.label(system)} has no component; make it with add_system")
+    return system, key, kind, comp
+
+
+def set_control(m: Model, system_key: str, control: str | None, values: dict | None = None, *,
+                schedule: int = 1, new_schedule: bool = False, hours: str | None = None, days: str | None = None,
+                months: str | None = None, weeks: str | None = None, profile: str | None = None) -> tuple[Builder, dict]:
+    """Give a schedule of an existing system a new control of the chosen type (e.g. VAV instead of
+    constant volume), or add a schedule with its own time and control in front of the others."""
+    system, key, kind, comp = _system_of(m, system_key)
     scheds = field_text(system, "has_schedule").split()
     current = None
     if not new_schedule:
@@ -678,3 +687,112 @@ def set_control(m: Model, system_key: str, control: str | None, values: dict | N
     if notes:
         out["notes"] = notes
     return b, out
+
+
+# ---- set_week_schedule ----------------------------------------------------------------------------
+
+PERIOD_KEYS = {"hours", "days", "months", "weeks", "profile", "control", "values"}
+
+
+def _drop_unused(m: Model, b: Builder, el) -> None:
+    """Remove an object nothing refers to any more, then the parts only it referred to."""
+    if el is None or el.get("rid") in b.removed or m.referrers(el.get("rid")):
+        return
+    parts = [m.by_rid(r) for f in el if isinstance(f.tag, str)
+             for r in (f.text or "").split() if r.startswith("#")]
+    b.remove(el)
+    for part in parts:   # schedule -> control, time; control -> its parts (never zones, constructions...)
+        if part is not None and (part.tag in ("TIME_DEFINITION", "DAY_PROFILE", "FHT_DATA") or part.tag.endswith("_CTRL")):
+            _drop_unused(m, b, part)
+
+
+def set_week_schedule(m: Model, system_key: str, periods: list) -> tuple[Builder, dict]:
+    """Replace all schedules of a system with the given periods, in order (the first period whose
+    time matches is used; hours no period covers are off).
+
+    Each period: hours, days, months, weeks (BSim lists; defaults every hour, every day, all year;
+    weeks without months = only those weeks), and what the system does then:
+    - profile: a day profile ('100%9-12 50%13-17') for systems run by a DAY_PROFILE;
+    - control and/or values: a control (as add_system's control) with its values; leave control out
+      to keep the system's present control type, whose values are the starting point;
+    - nothing: the system's present (first) control, shared."""
+    system, key, kind, comp = _system_of(m, system_key)
+    if not isinstance(periods, list) or not periods:
+        raise ModelError("periods must be a list of periods, e.g. [{\"days\": \"1-5\", \"hours\": \"9-17\", "
+                         "\"profile\": \"100%9-17\"}, {\"days\": \"6\", \"hours\": \"11-15\"}]")
+    old = m.refs(system, "has_schedule")
+    current = [next(iter(m.refs(sc, "has_control")), None) for sc in old]
+    first = next((c for c in current if c is not None), None)
+    b = Builder(m)
+    notes: list[str] = []
+    owners = [o for o, f in m.referrers(system.get("rid")) if f == "has_service"]
+    comp_values = {f.tag: (f.text or "") for f in comp if isinstance(f.tag, str)}
+    label = field_text(system, "id").replace(" ", "") or system.get("rid")[1:]
+    new_scheds, shown = [], []
+    for i, per in enumerate(periods, 1):
+        if not isinstance(per, dict):
+            raise ModelError(f"Period {i} must be an object with hours, days, months, weeks, profile, control, values")
+        unknown = set(per) - PERIOD_KEYS
+        if unknown:
+            raise ModelError(f"Period {i}: unknown key(s) {sorted(unknown)}; use {sorted(PERIOD_KEYS)}")
+        values, profile, cname = per.get("values") or {}, per.get("profile"), per.get("control")
+        if not isinstance(values, dict):
+            raise ModelError(f"Period {i}: values must be an object of field: value")
+        if cname is None and not values and not profile:
+            if first is None:
+                raise ModelError(f"Period {i}: {m.label(system)} has no control to reuse; give control/values or "
+                                 "profile")
+            ctrl_el, ctrl = first, next((c for c in kind.controls if c.tag == first.tag), None)
+        else:
+            if cname is not None:
+                ctrl = control_of(key, kind, cname)
+            else:
+                ctrl = next((c for c in kind.controls if first is not None and c.tag == first.tag), kind.controls[0])
+            roles = _plan(kind, ctrl, with_component=False)
+            routed = _route(roles, values)
+            _checked(m, roles, routed)
+            base = {}
+            if first is not None and first.tag == ctrl.tag:   # start from the present control's values
+                base = {f.tag: (f.text or "") for f in first if isinstance(f.tag, str) and f.tag != "id"
+                        and f.tag not in ctrl.parts}
+            routed["control"] = {**base, **routed["control"]}
+            _required(f"Period {i}: the {ctrl.tag} control", ctrl.required, routed, lambda f: ["control"])
+            routed["component"] = {}
+            _rules(m, b, key, kind, ctrl, owners or [None], routed, comp_values, notes, adding=False)
+            if ctrl.tag == "DAY_PROFILE" and not profile and not routed["control"].get("hour"):
+                raise ModelError(f"Period {i} needs a profile such as '100%9-17'")
+            ctrl_el = _make_control(m, b, ctrl, roles, routed, f"{label}-{i}", profile, ctrl.defaults)
+        when = _when({"hour": "1-24", "day": "1-7", "week": "", "month": "1-12"}, per.get("hours"), per.get("days"),
+                     per.get("months"), per.get("weeks"))
+        td = _time(m, b, when, f"Time-{label}-{i}")
+        new_scheds.append(b.new("SCHEDULE", {"has_control": ctrl_el.get("rid"), "has_time_definition": td.get("rid")}))
+        shown.append({"n": i, "time": {f: field_text(td, f) for f in ("hour", "day", "month", "week")},
+                      "control": m.label(ctrl_el) + (f": {field_text(ctrl_el, 'hour')}" if ctrl_el.tag == "DAY_PROFILE"
+                                                     else ""),
+                      **({"reused": True} if ctrl_el is first else {})})
+    b.set(system, "has_schedule", " ".join(s.get("rid") for s in new_scheds))
+    for sc in old:
+        _drop_unused(m, b, sc)
+    hit = _hours_per_period(m, new_scheds)
+    for line, n in zip(shown, hit):
+        line["hours_per_year"] = n
+        if n == 0:
+            notes.append(f"Period {line['n']} never runs: earlier periods cover all its hours (the first match wins)")
+    if len(owners) > 1:
+        notes.append(f"{m.label(system)} is used by {len(owners)} zones/windows; all get this week plan")
+    out = {"system": m.label(system), "kind": key, "periods": shown, "removed": sorted(b.removed)}
+    if notes:
+        out["notes"] = notes
+    return b, out
+
+
+def _hours_per_period(m: Model, scheds: list) -> list[int]:
+    from bsim_mcp.adapter.schedules import simulation_year, year_hours
+    tds = [TimeDef.of(m.refs(sc, "has_time_definition")[0]) for sc in scheds]
+    count = [0] * len(tds)
+    for h in year_hours(simulation_year(m)):
+        for k, t in enumerate(tds):
+            if t.matches(h.month, h.week, h.weekday, h.hour):
+                count[k] += 1
+                break
+    return count

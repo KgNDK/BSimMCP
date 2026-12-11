@@ -33,6 +33,7 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Ændr i en kopi | `set_value(path, xpath, value)` eller `changes=[...]` |
 | Hvornår kører systemerne? | `describe_schedules(path)` eller `describe_schedules(path, system)` |
 | Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
+| Giv et system en hel ugeplan | `set_week_schedule(path, system, periods=[…], close_weeks=…)` |
 | Anden opbygning (U-værdi) | `search_constructions(path, "21.10")`, `set_construction(path, "21.10.12", from_element="21.10.04")` |
 | Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
 | Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
@@ -114,6 +115,16 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
   - En definition i delvise måneder, der overlapper ugerne, kan ikke udtrykkes. Så skal
     måneder eller uger ændres direkte.
   - En profil med 0 % hele døgnet afvises, fordi BSim ikke kan simulere den.
+- **Ugeplan:** `set_week_schedule` erstatter alle systemets perioder med en ny liste.
+  - BSim bruger den første periode, der passer. Undtagelser (lørdag, nat, sommer) skal derfor
+    stå før hovedreglen.
+  - En periode uden tid gælder resten af tiden, og timer, som ingen periode dækker, er slukket.
+  - Hver periode har `hours`/`days`/`months`/`weeks` og enten en `profile` (personer, udstyr,
+    infiltration, fugt, varmepumpe) eller `values`/`control`, fx natsænkning:
+    `[{"hours": "1-6 23-24", "values": {"set_point": 17}}, {"values": {"set_point": 21}}]`.
+  - Uden `values` beholdes systemets nuværende styring.
+  - Svaret viser timer pr. år for hver periode. Nævn det for brugeren, hvis en periode aldrig
+    kører.
 
 ## Stop en kørsel
 

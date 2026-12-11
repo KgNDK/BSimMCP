@@ -332,3 +332,67 @@ def test_real_run(real_cli, tmp_path, case):
     cols = {(c.variable, c.object): c.values for c in res.columns}
     for v, o in want:
         assert any(abs(x) > 1e-6 for x in cols[(v, o)]), f"{v}({o}) is zero all year"
+
+
+def test_week_schedule_replaces_the_schedules_in_order(tmp_path):
+    p = str(_copy(tmp_path, "Office2.disxml"))
+    r = server.set_week_schedule(p, "Heating", [{"hours": "1-6 23-24", "values": {"set_point": 17}},
+                                               {"values": {"set_point": 21}}], close_weeks="28-31")
+    m = Model.load(_ok(r))
+    scheds = m.refs(m.by_rid("#301"), "has_schedule")
+    ctrls = [m.refs(s, "has_control")[0] for s in scheds]
+    assert [field_text(c, "set_point") for c in ctrls] == ["17", "21"]
+    assert field_text(ctrls[0], "design_temp") == "-12"           # the old control's values kept
+    tds = [m.refs(s, "has_time_definition")[0] for s in scheds]
+    assert [field_text(t, "week") for t in tds] == ["1-27 32-53"] * 2 and field_text(tds[0], "month") == ""
+    assert [x["hours_per_year"] for x in r["periods"]] == [2696, 5392]
+    assert m.by_rid("#693") is None   # the old time definition, used by nothing else
+    assert m.validate() == []
+
+
+def test_week_schedule_profiles_controls_and_reuse(tmp_path):
+    p = _build(tmp_path, [PEOPLE, ("add_system", (Z, "ventilation", {"supply": 0.05}), {})])
+    m = Model.load(p)
+    people = next(s for s in m.objects("SYSTEM") if field_text(s, "system_type") == ".PEOP_SYS.").get("rid")
+    vent = next(s for s in m.objects("SYSTEM") if field_text(s, "system_type") == ".VENTILATION_SYS.").get("rid")
+    r = server.set_week_schedule(p, people, [{"days": "1-5", "hours": "9-17", "profile": "100%9-12 50%13 100%14-17"},
+                                             {"days": "6", "hours": "11-15", "profile": "50%11-15"}])
+    assert [x["hours_per_year"] for x in r["periods"]] == [2340, 265], r
+    r = server.set_week_schedule(r["output"], vent, [
+        {"control": "night_cool", "hours": "1-6 23-24", "months": "5-9", "values": {"top_set_point": 22}},
+        {"days": "1-5", "hours": "8-18"}])
+    m = Model.load(_ok(r))
+    ctrls = [m.refs(s, "has_control")[0].tag for s in m.refs(m.by_rid(vent), "has_schedule")]
+    assert ctrls == ["NIGHT_COOL_CTRL", "ZONE_TEMP_CTRL"] and r["periods"][1].get("reused")
+    assert m.validate() == []
+
+
+@pytest.mark.parametrize("periods,error", [
+    ([], "list of periods"),
+    ([{"day": "1-5"}], "unknown key"),
+    ([{"days": "1-5", "profile": "0%1-24"}], "0 %"),
+    ([{"days": "1-5", "control": "vav"}], "takes the control(s)"),
+    ([{"hours": "17-9", "profile": "100%9-17"}], "backwards"),
+])
+def test_week_schedule_refused(tmp_path, periods, error):
+    r = server.set_week_schedule(str(_copy(tmp_path, "Office2.disxml")), "PeopleLoad", periods)
+    assert not r["ok"] and error in r["error"], r
+
+
+def test_week_schedule_flags_a_period_that_never_runs(tmp_path):
+    r = server.set_week_schedule(str(_copy(tmp_path, "Office2.disxml")), "Heating", [{"days": "1-7"}, {"days": "6-7"}])
+    assert r["ok"] and "Period 2 never runs" in " ".join(r["notes"]), r
+
+
+@pytest.mark.bsim
+def test_week_schedule_real_run(real_cli, tmp_path):
+    p = _build(tmp_path, [PEOPLE])
+    people = next(s for s in Model.load(p).objects("SYSTEM") if field_text(s, "system_type") == ".PEOP_SYS.")
+    p = _ok(server.set_week_schedule(p, people.get("rid"), [{"days": "1-5", "hours": "9-17", "profile": "100%9-17"},
+                                                           {"days": "6", "hours": "11-15", "profile": "50%11-15"}]))
+    d = server.run_simulation(p, variables=[f"qPeople({Z})"])
+    assert d["ok"] and d["status"] == "OK", d
+    q = next(c.values for c in read_results(next(Path(d["run_dir"]).glob("*_res.txt"))).columns
+             if c.variable == "qPeople")
+    full = max(q)
+    assert full > 0 and any(abs(x - full / 2) < 1e-4 for x in q)   # Saturday at 50 %

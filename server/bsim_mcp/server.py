@@ -51,7 +51,8 @@ BSimCLI on Windows. Always work from the model's full path.
 - u_value cannot be set; change the build-up (search_constructions + set_construction).
 - Every BSim system can be made with add_system (zone systems, and shading/shutters on windows),
   person type, fans etc. included, also into BSim's empty placeholders; set_control switches an
-  existing system to any control BSim accepts. Nothing has to be made in BSim first.
+  existing system to any control BSim accepts; set_week_schedule gives a system a whole week plan
+  (periods with their own time and profile/control) in one call. Nothing has to be made in BSim first.
 - Project basis: read_ifc / compare_ifc for an IFC model (Revit: export IFC), read_drawing for PDF
   floor plans (page images + text, scale and room areas). The plugin cannot draw geometry.
 - Hour n in a schedule is (n-1):00-n:00; a schedule is active when hours AND days AND
@@ -780,6 +781,58 @@ def set_control(path: str, system: str, control: str | None = None, values: dict
     return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
             **({"validation": issues[:10]} if issues else {}),
             "next": "run_simulation on the new file; describe_schedules shows when each control applies"}
+
+
+@tool("write", "Ugeplan for system (kopi)")
+def set_week_schedule(path: str, system: str, periods: list[dict[str, Any]], close_weeks: str | None = None,
+                      output_path: str | None = None) -> dict:
+    """Give ONE system a whole week plan in one go, in a COPY of the model (new file as set_value).
+    It replaces all the system's schedules with the periods, in order. BSim uses the FIRST period
+    whose time matches an hour, so put exceptions (Saturday, night set-back, summer) before the
+    general rule. Hours that no period covers are off. system: '#n' or a unique SYSTEM name.
+    periods: a list where each period has:
+    - time: hours, days, months, weeks as BSim lists. Hour n = (n-1):00-n:00, so 08-17 is '9-17';
+      day 1 = Monday. Each is all if left out; weeks without months = only those weeks;
+    - profile: a day profile such as '100%9-12 50%13 100%14-17', for people, equipment,
+      infiltration, moisture and heat pump;
+    - control and/or values: a control (as add_system) and its values, e.g. heating
+      {"values": {"set_point": 17}}. Without control the system's present control type is kept,
+      and its values are the starting point;
+    - nothing but a time: the system's present control.
+    Example (people, office): [{"days": "1-5", "hours": "9-17", "profile": "100%9-12 50%13 100%14-17"},
+    {"days": "6", "hours": "11-15", "profile": "50%11-15"}].
+    Example (heating with night set-back): [{"hours": "1-6 23-24", "values": {"set_point": 17}},
+    {"values": {"set_point": 21}}].
+    close_weeks: e.g. '28-31' then switches the system off in those BSim weeks (holiday).
+    Old schedules, controls and times nothing else uses are removed. Returns the hours per year
+    of each period and a note when a period never runs."""
+    from bsim_mcp.adapter import schedule_tools as st
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        year = st.simulation_year(m)
+        hrs = st.year_hours(year)
+        s0 = SYS._system_of(m, system)[0]
+        before = st.system_summary(m, s0, hrs)
+        b, out = SYS.set_week_schedule(m, system, periods)
+        added, fields = set(b.added), set(b.fields)
+        if close_weeks:
+            ed = st.Editor(m)
+            out["closed"] = st.weeks_as_dates(year, close_weeks)
+            out["schedules_changed"] = ed.close_weeks(s0, close_weeks, year)
+            added |= ed.added
+            fields |= {f for f in ed.fields if f[0] not in added}
+            for line, n in zip(out["periods"], SYS._hours_per_period(m, m.refs(s0, "has_schedule"))):
+                line["hours_per_year"] = n
+        after = st.system_summary(m, s0, hrs)
+        saved, issues, _ = _save_structural(source, m, output_path, added, b.removed, fields)
+    except (ModelError, ValueError, OSError) as e:
+        return _error(e)
+    pick = lambda d: {k: d[k] for k in ("schedules", "hours_on", "full_load_hours") if k in d}
+    return {"ok": True, "output": str(saved), "input_unchanged": str(source), **out,
+            "before": pick(before), "after": pick(after),
+            **({"validation": issues[:10]} if issues else {}),
+            "next": "describe_schedules(system=...) shows the week hour by hour; then run_simulation"}
 
 
 @tool("write", "Fjern objekt (kopi)")
