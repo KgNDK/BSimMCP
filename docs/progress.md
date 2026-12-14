@@ -349,7 +349,7 @@ Lavet på grenen `vinduer` fra `main`. 387 tests grønne med BSimCLI 8.26.12.1.
 ### Opstart
 - `.python-version` (3.14): `uv` valgte en 32-bit Python, som `ifcopenshell` ikke findes til, og serveren startede ikke.
 
-## Nye opbygninger, materialer og vinduestyper i databasen (2026-12-14)
+## Version 0.6.1 (2026-12-14) – nye opbygninger, materialer og vinduestyper i databasen
 Lavet på grenen `konstruktioner` fra `vinduer`.
 
 - **Ønske:** "lave nye konstruktioner ud fra materialerne i biblioteket" og "automatisk lave nye
