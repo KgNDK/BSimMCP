@@ -6,9 +6,10 @@ Read from BSim's source (read only), see docs/constructions.md:
   building_element, layer, material, construction_material, finish_material, frame_material;
   glazing_material is NOT read correctly from Jet 3 files; from Jet 4 files such as BSim2011.disdb it
   is identical to Jet ODBC. Windows and doors are built up in adapter/windows.py).
-- BSimCLI fetches the layers of every building element whose composed_of is empty from the
-  database by its sfb code (BSimCLI/ModelRunner.cpp:177-189, DISDB5/EXPORT.CPP:61-101), then
-  recomputes resistance, thickness and each construction's U (ModelRunner.cpp:191-195).
+- BSimCLI first deletes any layers and materials stored in the model (Building::RemoveDBElements,
+  DISMDL/SPAC2.cpp:456), then fetches the layers of every building element from the database by
+  its sfb code (BSimCLI/ModelRunner.cpp:196-212, DISDB5/EXPORT.CPP:61-101) and recomputes
+  resistance, thickness and each construction's U.
 - ConstructionElement::CalcResistAndThick (DISMDL/COMP2.cpp:303-331): thickness = sum of all
   layers; R = sum over layers whose material has lambda > 0 and thickness > 0 of
   (layer.resistance + thickness / lambda).
@@ -166,8 +167,8 @@ def element_in_model(model: Model, el, db: Database | None) -> dict:
     if us:
         out["u_values_in_model"] = us
     if field_text(el, "composed_of"):
-        out["note"] = "its layers are stored in the model, so BSimCLI does not fetch them from the database"
-    elif db is not None:
+        out["note"] = "it has layers stored in the model; BSimCLI deletes them and uses the database's build-up"
+    if db is not None:
         if sfb in db.elements:
             d = db.element(sfb)
             out["layers"] = d["layers"]
@@ -232,9 +233,6 @@ def replace(model: Model, db: Database, sfb: str, targets: list[str] | None, fro
                     fields.add((el.get("rid"), field))
 
     el = next((e for e in model.objects("CONSTRUCTION_ELEMENT") if field_text(e, "sfb") == sfb), None)
-    if el is not None and field_text(el, "composed_of"):
-        raise ModelError(f"{model.label(el)} has its layers stored in the model; BSimCLI would not use the "
-                         "database's build-up for it")
     if el is None:
         proto = next((e for e in model.objects("CONSTRUCTION_ELEMENT") if not field_text(e, "composed_of")), None)
         if proto is None:
@@ -265,3 +263,119 @@ def replace(model: Model, db: Database, sfb: str, targets: list[str] | None, fro
                         "u_before": round(old_u, 3), "u_after": round(new_u, 3) if exact else None})
     return {"element": model.label(el), "new_element": bool(added), "build_up": d, "changes": changes,
             "added": added, "fields": fields, "u_left_to_bsim": inexact}
+
+
+# ---- new build-ups in the database ---------------------------------------------------------------
+# BSimCLI throws away any layers stored in the model before it runs (Building::RemoveDBElements,
+# DISMDL/SPAC2.cpp:456, called at BSimCLI/ModelRunner.cpp:200) and fetches every build-up from the
+# database by sfb. A new build-up therefore has to be written into a database: rows in
+# building_element and layer (DISDB5/EXPORT.CPP ExportBuildElemConst reads exactly these). The file
+# is written through the 32-bit Jet 4.0 OLE DB provider (in every Windows) by dbwrite.ps1.
+
+POWERSHELL32 = Path(r"C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe")
+SFB_PREFIX = "MCP."
+
+
+def search_materials(db: Database, text: str | None = None) -> list[dict]:
+    """Construction materials (with lambda) by sfb or name words."""
+    out = []
+    for sfb, m in sorted(db.materials.items()):
+        c = db.lam.get(sfb)
+        if c is None:
+            continue
+        hay = f"{sfb} {m.get('name') or ''}".lower()
+        if text and not all(w in hay for w in text.lower().split()):
+            continue
+        out.append({"sfb": sfb, "name": m.get("name") or "", "lambda": c.get("lambda"),
+                    "density": m.get("density"), "cp": c.get("cp")})
+    return out
+
+
+def find_material(db: Database, given: str) -> str:
+    """The sfb of a construction material given by sfb, exact name or name words (unique)."""
+    g = given.strip()
+    if g in db.materials:
+        if g not in db.lam:
+            raise DatabaseError(f"Material '{g}' has no lambda (not a construction material)")
+        return g
+    hits = search_materials(db, None)
+    exact = [h for h in hits if h["name"].lower() == g.lower()]
+    if len(exact) == 1:
+        return exact[0]["sfb"]
+    words = [h for h in hits if all(w in f"{h['sfb']} {h['name']}".lower() for w in g.lower().split())]
+    if len(words) == 1:
+        return words[0]["sfb"]
+    if not words:
+        raise DatabaseError(f"No construction material '{given}' in {db.path.name}; see search_materials")
+    raise DatabaseError(f"'{given}' matches {len(words)} materials: "
+                        + "; ".join(f"{h['sfb']} {h['name']}" for h in words[:8]) + "; give the sfb")
+
+
+def plan_build_up(db: Database, name: str, layers: list[dict], sfb: str | None = None) -> dict:
+    """Check a new build-up and compute it as BSim does (CalcResistAndThick). layers, outside
+    first: [{"material": sfb or name, "thickness": m, "resistance": m²K/W (optional, extra)}]."""
+    if not name or len(name) > 50:
+        raise DatabaseError("name must be 1-50 characters")
+    if not layers:
+        raise DatabaseError("Give at least one layer")
+    if sfb is None:
+        used = {s for s in db.elements if s.startswith(SFB_PREFIX)}
+        n = 1
+        while f"{SFB_PREFIX}{n:03d}" in used:
+            n += 1
+        sfb = f"{SFB_PREFIX}{n:03d}"
+    sfb = sfb.strip()
+    if not sfb or len(sfb) > 50:
+        raise DatabaseError("sfb must be 1-50 characters")
+    if sfb in db.elements or sfb in db.layers:
+        raise DatabaseError(f"sfb '{sfb}' already exists in {db.path.name} ({db.elements.get(sfb, {}).get('name', '')}); "
+                            "choose another")
+    rows, out_layers, R, d = [], [], 0.0, 0.0
+    for i, l in enumerate(layers):
+        if not isinstance(l, dict) or "material" not in l or "thickness" not in l:
+            raise DatabaseError(f"Layer {i + 1}: give material and thickness (m)")
+        t, r_extra = float(l["thickness"]), float(l.get("resistance") or 0.0)
+        if not 0 < t <= 2:
+            raise DatabaseError(f"Layer {i + 1}: thickness {t:g} m is outside 0-2 m (thickness is in metres)")
+        if r_extra < 0:
+            raise DatabaseError(f"Layer {i + 1}: resistance cannot be negative")
+        ms = find_material(db, str(l["material"]))
+        lam = db.lam[ms]["lambda"] or 0.0
+        if lam <= 0:
+            raise DatabaseError(f"Layer {i + 1}: material {ms} has lambda {lam}; BSim would not count it")
+        r = r_extra + t / lam
+        R, d = R + r, d + t
+        rows.append({"made_of": ms, "thickness": t, "resistance": r_extra, "order": i})
+        out_layers.append({"material": db.materials[ms].get("name") or ms, "material_sfb": ms, "thickness_m": t,
+                           "lambda": lam, "R": round(r, 5)})
+    return {"sfb": sfb, "name": name, "thickness": round(d, 6), "resistance": round(R, 6),
+            "layers": out_layers, "rows": rows}
+
+
+def write_build_up(db_path: Path, plan: dict, unit: str = "", lifetime: float = 0.0) -> None:
+    """Add the planned build-up to the database file (one transaction)."""
+    import json
+    import subprocess
+    import tempfile
+    if not POWERSHELL32.is_file():
+        raise DatabaseError(f"32-bit PowerShell not found ({POWERSHELL32}); it is needed to write the database")
+    payload = {"db": str(Path(db_path).resolve()), "sfb": plan["sfb"], "name": plan["name"], "unit": unit,
+               "lifetime": lifetime, "layers": plan["rows"]}
+    with tempfile.TemporaryDirectory() as tmp:
+        pf = Path(tmp) / "payload.json"
+        pf.write_text(json.dumps(payload), encoding="utf-8")
+        p = subprocess.run([str(POWERSHELL32), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                            "-File", str(Path(__file__).with_name("dbwrite.ps1")), "-Payload", str(pf)],
+                           capture_output=True, text=True, timeout=120,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    line = next((s for s in reversed(p.stdout.splitlines()) if s.strip().startswith("{")), "")
+    try:
+        res = json.loads(line)
+    except ValueError:
+        raise DatabaseError(f"Writing the database failed: {(p.stderr or p.stdout).strip()[:400]}") from None
+    if not res.get("ok"):
+        raise DatabaseError(f"Writing the database failed: {res.get('error')}")
+    _load.cache_clear()
+    check = Database(db_path).element(plan["sfb"])
+    if abs(check["resistance"] - plan["resistance"]) > 1e-5 or len(check["layers"]) != len(plan["rows"]):
+        raise DatabaseError("The database was written but reads back differently; check it in BSim")

@@ -48,7 +48,8 @@ BSimCLI on Windows. Always work from the model's full path.
   run_simulation -> summarize_results / results_series -> compare the variants.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
-- u_value cannot be set; change the build-up (search_constructions + set_construction) or, for
+- u_value cannot be set; change the build-up (search_constructions + set_construction; a new
+  build-up from database materials: search_materials + make_construction) or, for
   windows and doors, the type (search_windows shows each pane's U, g and light transmittance,
   and the U it gives a given window; set_window applies it).
 - Every BSim system can be made with add_system (zone systems, and shading/shutters on windows),
@@ -1117,6 +1118,107 @@ def set_construction(path: str, build_up: str, constructions: list[str] | None =
     if r["u_left_to_bsim"]:
         out["note"] = ("U not written for " + ", ".join(r["u_left_to_bsim"][:5]) + ": a surface resistance is "
                        "left to BSim's defaults; BSimCLI computes U when simulating")
+    return out
+
+
+@tool("read", "Søg materialer")
+def search_materials(path: str, text: str | None = None, database: str | None = None) -> dict:
+    """Search the construction materials in BSim's database (the model's own .disdb unless
+    database is given) by sfb code or name words, e.g. "wool" or "concrete". Gives sfb, name,
+    lambda (W/mK), density and cp. Use them as layers in make_construction."""
+    from bsim_mcp.adapter import constructions as K
+    try:
+        source = Path(path).expanduser().resolve()
+        db = K.database_for(_load(str(source)), source, database)
+        hits = K.search_materials(db, text)
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "database": str(db.path), "count": len(hits), "materials": hits[:80],
+            **({"note": f"showing 80 of {len(hits)}; narrow the text"} if len(hits) > 80 else {})}
+
+
+@tool("write", "Ny opbygning i databasen (kopi)")
+def make_construction(path: str, name: str, layers: list[dict], constructions: list[str] | None = None,
+                      from_element: str | None = None, sfb: str | None = None, in_place: bool = False,
+                      output_path: str | None = None) -> dict:
+    """Make a NEW build-up (wall, roof, floor) from materials in BSim's database, write it into
+    a database and optionally give it to constructions in a COPY of the model.
+    name: up to 50 characters, e.g. "Ydervæg 250 mm mineraluld". layers, outside (or top) first:
+    [{"material": "m11" or a name from search_materials, "thickness": 0.25 (metres),
+    "resistance": 0 (optional extra m²K/W, e.g. for a cavity)}]. sfb: the new code (default
+    MCP.001, MCP.002, ...; must not exist).
+    BSimCLI always takes build-ups from the database by sfb (layers in the model are thrown away
+    before a run), so the build-up is written as rows in building_element and layer:
+    - default: into a copy of the model's database next to the new model (<model>__vN.disdb), and
+      the new model points at that copy; the original database is not changed;
+    - in_place=true: into the model's own database (a backup .bak-<time> is made first), so
+      other models using it see the new build-up too. Refused if the file cannot be written.
+    constructions / from_element as in set_construction; without them the build-up is only added
+    to the database (use set_construction later). R, thickness and U are computed as BSim does."""
+    import shutil
+    from datetime import datetime
+    from bsim_mcp.adapter import constructions as K
+    new_db = None
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        db = K.database_for(m, source)
+        plan = K.plan_build_up(db, name, layers, sfb)
+        has_targets = bool(constructions or from_element)
+        if has_targets:
+            K._pick_targets(m, constructions, from_element)  # fail before anything is written
+        if output_path:
+            out = Path(output_path).expanduser()
+            target = next_version_path(source, out) if out.is_dir() else out
+        else:
+            target = next_version_path(source)
+        added, fields = set(), set()
+        if in_place:
+            backup = db.path.with_name(f"{db.path.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
+            try:
+                shutil.copy2(db.path, backup)
+            except OSError as e:
+                raise K.DatabaseError(f"Cannot back up {db.path} ({e}); give in_place=false to write a copy") from None
+            K.write_build_up(db.path, plan)
+            target_db = db.path
+        else:
+            new_db = target.with_suffix(".disdb")
+            if new_db.exists():
+                raise ModelError(f"{new_db} already exists; give another output_path")
+            shutil.copy2(db.path, new_db)
+            K.write_build_up(new_db, plan)
+            target_db = new_db
+            proj = m.objects("DIS_PROJECT")[0]
+            proj.find("database").text = str(new_db)
+            fields.add((proj.get("rid"), "database"))
+        r = None
+        if has_targets:
+            r = K.replace(m, K.Database(target_db), plan["sfb"], constructions, from_element)
+            added |= r["added"]
+            fields |= r["fields"]
+        saved = None
+        if fields or added:
+            saved, _, _ = _save_structural(source, m, str(target), added, set(), fields)
+    except (K.DatabaseError, ModelError, OSError) as e:
+        if new_db is not None and new_db.exists():
+            new_db.unlink()
+        return _error(e)
+    out = {"ok": True, "database": str(target_db), "database_is_copy": not in_place,
+           "build_up": {"sfb": plan["sfb"], "name": plan["name"], "thickness": plan["thickness"],
+                        "R": plan["resistance"], "layers": plan["layers"]}}
+    if in_place:
+        out["database_backup"] = str(backup)
+    if saved:
+        out.update({"output": str(saved), "input_unchanged": str(source)})
+    if r:
+        out.update({"element": r["element"], "changed": len(r["changes"]), "constructions": r["changes"][:20]})
+        if r["u_left_to_bsim"]:
+            out["note"] = ("U not written for " + ", ".join(r["u_left_to_bsim"][:5]) + ": a surface resistance "
+                           "is left to BSim's defaults; BSimCLI computes U when simulating")
+    elif in_place:
+        out["next"] = "the model is unchanged; give the build-up to constructions with set_construction"
+    else:
+        out["next"] = "the new model points at the database copy; give the build-up to constructions with set_construction"
     return out
 
 

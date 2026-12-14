@@ -93,3 +93,102 @@ def test_bsimcli_agrees_and_heating_follows(office, tmp_path):
     (h0, t0), (h1, t1) = zone(office), zone(d["output"])
     # the 1 kW heater is already at its limit in winter, so heating rises a little and the zone gets colder
     assert h1 > h0 and t1 < t0 - 0.3
+
+
+# ---- new build-ups written into a database ---------------------------------------------------------
+
+needs_jet = pytest.mark.skipif(not K.POWERSHELL32.is_file(), reason="needs 32-bit PowerShell (Jet 4.0 OLE DB)")
+WALL = [{"material": "Concrete reinf.", "thickness": 0.1}, {"material": "m11", "thickness": 0.25},
+        {"material": "Concrete reinf.", "thickness": 0.15}]
+
+
+@pytest.fixture
+def office_own_db(tmp_path):
+    """Office2 pointing at a database next to it (the stored absolute path is replaced)."""
+    shutil.copy2(DB, tmp_path / "SBIDATA.disdb")
+    text = (EXAMPLES / "Office2.disxml").read_bytes()
+    text = text.replace(rb"C:\Development\BSim\.testmodels\SBIDATA.disdb", str(tmp_path / "SBIDATA.disdb").encode("latin-1"))
+    (tmp_path / "Office2.disxml").write_bytes(text)
+    return tmp_path / "Office2.disxml"
+
+
+def test_search_materials_and_plan():
+    db = K.Database(DB)
+    wool = K.search_materials(db, "wool")
+    assert {"sfb": "m11", "name": "Min. wool 39", "lambda": 0.039, "density": 50.0, "cp": 1000.0} in wool
+    p = K.plan_build_up(db, "Test", WALL)
+    assert p["sfb"] == "MCP.001" and p["thickness"] == 0.5
+    assert p["resistance"] == pytest.approx(0.1 / 2.1 + 0.25 / 0.039 + 0.15 / 2.1, rel=1e-6)
+    assert [r["order"] for r in p["rows"]] == [0, 1, 2]
+
+
+@pytest.mark.parametrize("layers, sfb, msg", [
+    ([{"material": "nothing like this", "thickness": 0.1}], None, "No construction material"),
+    ([{"material": "wool", "thickness": 0.1}], None, "matches 4 materials"),
+    ([{"material": "m11", "thickness": 250}], None, "metres"),
+    ([{"material": "m11"}], None, "material and thickness"),
+    ([], None, "at least one layer"),
+    (WALL, "21.10.12", "already exists"),
+])
+def test_plan_refusals(layers, sfb, msg):
+    with pytest.raises(K.DatabaseError, match=msg):
+        K.plan_build_up(K.Database(DB), "Test", layers, sfb)
+
+
+@needs_jet
+def test_make_construction_writes_a_database_copy(office_own_db):
+    src_db = office_own_db.with_name("SBIDATA.disdb")
+    before_model, before_db = office_own_db.read_bytes(), src_db.read_bytes()
+    d = server.make_construction(str(office_own_db), "Ydervæg 250", WALL, from_element="21.10.12")
+    assert d["ok"], d
+    assert office_own_db.read_bytes() == before_model and src_db.read_bytes() == before_db
+    assert d["database_is_copy"] and d["build_up"]["sfb"] == "MCP.001" and d["changed"] == 18
+    m = Model.load(d["output"])
+    assert m.project()["database"] == d["database"] and Path(d["database"]).name == "Office2__v2.disdb"
+    el = K.Database(d["database"]).element("MCP.001")
+    assert el["name"] == "Ydervæg 250" and el["opaque"] and el["complete"]
+    assert el["resistance"] == pytest.approx(d["build_up"]["R"])
+    c = m.by_id("Construction152")[0]
+    assert field_text(m.by_rid(field_text(c, "of_type")), "sfb") == "MCP.001"
+    assert {x["u_after"] for x in d["constructions"]} <= {0.149, 0.151}
+    # without constructions: only the database (a new copy) and the model's pointer to it change;
+    # the next build-up gets the next free code and set_construction finds both through the model
+    d2 = server.make_construction(d["output"], "Tag", [{"material": "m11", "thickness": 0.4}])
+    assert d2["ok"] and d2["build_up"]["sfb"] == "MCP.002" and "constructions" not in d2
+    d3 = server.set_construction(d2["output"], "MCP.001", constructions=["Construction56"])
+    assert d3["ok"] and d3["build_up"]["R"] == pytest.approx(d["build_up"]["R"])
+
+
+@needs_jet
+def test_make_construction_in_place_keeps_a_backup(office_own_db):
+    src_db = office_own_db.with_name("SBIDATA.disdb")
+    before_db = src_db.read_bytes()
+    d = server.make_construction(str(office_own_db), "Ny væg", WALL, in_place=True, sfb="99.01.01")
+    assert d["ok"] and not d["database_is_copy"] and d["database"] == str(src_db.resolve())
+    assert "output" not in d  # no constructions given: the model is unchanged
+    assert Path(d["database_backup"]).read_bytes() == before_db
+    assert K.Database(src_db).element("99.01.01")["resistance"] == pytest.approx(6.529304, rel=1e-5)
+    r = server.make_construction(str(office_own_db), "Igen", WALL, in_place=True, sfb="99.01.01")
+    assert not r["ok"] and "already exists" in r["error"]
+
+
+@needs_jet
+def test_make_construction_failure_leaves_nothing(office_own_db):
+    r = server.make_construction(str(office_own_db), "X", WALL, constructions=["WinS"])
+    assert not r["ok"] and "window/door" in r["error"]
+    assert sorted(p.name for p in office_own_db.parent.iterdir()) == ["Office2.disxml", "SBIDATA.disdb"]
+
+
+@pytest.mark.bsim
+@needs_jet
+def test_bsimcli_reads_the_new_build_up(office_own_db, tmp_path):
+    import subprocess
+    d = server.make_construction(str(office_own_db), "Ydervæg 250", WALL, from_element="21.10.12")
+    assert d["ok"], d
+    out = tmp_path / "resaved.disxml"
+    subprocess.run([str(server.cli.find_cli()), "--model", d["output"], "--resave", str(out), "--quiet"], check=True)
+    ours, bsim = Model.load(d["output"]), Model.load(out)
+    pairs = list(zip(ours.objects("CONSTRUCTION"), bsim.objects("CONSTRUCTION")))
+    assert [field_text(a, "u_value") for a, _ in pairs] == [field_text(b, "u_value") for _, b in pairs]
+    el = next(e for e in bsim.objects("CONSTRUCTION_ELEMENT") if field_text(e, "sfb") == "MCP.001")
+    assert float(field_text(el, "resistance")) == pytest.approx(6.5293, rel=1e-4)
