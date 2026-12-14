@@ -50,9 +50,9 @@ modeller og godkendes fagligt.
 
 **Hold kataloget fri af:**
 
-- **Vinduesopbygninger:** Glasmaterialet læses forkert fra Jet 3-databaser, så pluginet udelader
-  vinduesopbygninger (`docs/constructions.md`). En fejl i et vindues opbygning kan agenten ikke
-  se gennem pluginet. `WINDOOR`-felter som areal og skygge kan bruges.
+- **Vinduesopbygninger:** Kataloget blev lavet, da glasmaterialet ikke kunne læses fra Jet
+  3-databaser. Det kan det nu via Jet-driveren (`docs/windows.md`), så vinduesopbygninger kan tages
+  med, når kataloget udvides. `WINDOOR`-felter som areal og skygge kan bruges.
 - **Perioder over et kalenderår:** Simuleringer kan kun dække ét kalenderår.
 
 ### Kortlægning mod reglerne

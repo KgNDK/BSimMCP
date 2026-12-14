@@ -30,8 +30,8 @@ med BSimCLI 8.26.12.1.
 - **Krydstjek:** alle rækker i `building_element`, `layer`, `material`, `construction_material`,
   `finish_material` og `frame_material` er identiske mellem access-parser og 32-bit Jet ODBC for
   både `examples/SBIDATA.disdb` og installationens `BSim2011.disdb`. `glazing_material` i
-  SBIDATA (Jet 3) læses **forkert** (tomme felter). I BSim2011.disdb (Jet 4) er den ens med Jet
-  ODBC. Vinduer og døre: se `docs/windows.md`.
+  SBIDATA (Jet 3) læses **forkert** (tomme felter) af access-parser og læses derfor med Jet-driveren
+  (se nedenfor). I BSim2011.disdb (Jet 4) er den ens med Jet ODBC. Vinduer og døre: se `docs/windows.md`.
 - Tabeller der bruges:
 
   | Tabel | Felter |
@@ -53,16 +53,23 @@ med BSimCLI 8.26.12.1.
   genbruges, ellers tilføjes en kopi af et eksisterende element med databasens værdier. Tykkelse,
   modstand og U skrives, som BSim regner dem. Kun uigennemsigtige opbygninger.
 
-## Nye opbygninger i databasen
+## Nye opbygninger og materialer i databasen
 
-- `search_materials`: konstruktionsmaterialer (med λ) i databasen efter sfb eller navn.
+- `search_materials`: materialer efter sfb eller navn, `kind` = construction (λ, densitet, cp),
+  glazing (Ug, g, LT), frame (U) eller all.
+- `make_material`: et nyt materiale (`material` + `construction_material`, `glazing_material` eller
+  `frame_material`). sfb `MCP.M001` (konstruktion), `aMCP.G001` (rude), `MCP.F001` (karm). Grænser:
+  λ 0,001-500, densitet 0-25000, cp 1-10000, Ug 0,05-25, g og LT 0-1, karm-U 0,01-25.
 - `make_construction`: en ny opbygning af lag (materiale + tykkelse i m, evt. ekstra modstand),
-  yderst først. Skrives som én række i `building_element` og én pr. lag i `layer` (`part_of` = ny
+  yderst først. Et lag kan have et nyt materiale direkte (`{"name", "lambda", "density", "cp"}`). Skrives som én række i `building_element` og én pr. lag i `layer` (`part_of` = ny
   sfb, `order` 0, 1, ...), præcis de felter `ExportBuildElemConst` læser. sfb er `MCP.001`,
   `MCP.002`, ... medmindre en anden gives. En sfb, der findes, afvises.
+- `make_window`: se `docs/windows.md`.
 - Skrivning: access-parser kan kun læse. Filen skrives med Jet 4.0 OLE DB-driveren, der findes i
   alle Windows, men kun til 32-bit processer. Derfor kører `adapter/dbwrite.ps1` i 32-bit PowerShell
-  (`SysWOW64`), med parametre og i én transaktion. Tomme tekstfelter skrives som NULL (`unit` må ikke
+  (`SysWOW64`), med parametre og alle rækker i én transaktion. Findes en nøgle allerede (sfb i
+  `building_element` eller `material`, lag for den nye sfb), skrives intet. Samme script læser en
+  tabel (`mode: read`), som bruges til glasdata, access-parser ikke kan læse. Tomme tekstfelter skrives som NULL (`unit` må ikke
   være en tom streng). Bagefter læses elementet tilbage med access-parser og R sammenlignes.
 - Hvor der skrives:
   - standard: en **kopi** af modellens database ved siden af den nye model (`Office2__v2.disdb`),

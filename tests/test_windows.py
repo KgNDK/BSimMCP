@@ -33,12 +33,21 @@ def office(tmp_path):
     return tmp_path / "Office2.disxml"
 
 
-def test_sbidata_glazing_is_unreadable_and_refused(tmp_path):
-    shutil.copy2(EXAMPLES / "Office2.disxml", tmp_path / "Office2.disxml")
-    shutil.copy2(EXAMPLES / "SBIDATA.disdb", tmp_path / "SBIDATA.disdb")
-    assert not Database(EXAMPLES / "SBIDATA.disdb").glazing_readable
-    r = server.set_window(str(tmp_path / "Office2.disxml"), "31.01.13", from_type="Door with glazing")
-    assert not r["ok"] and "cannot be read" in r["error"]
+needs_jet = pytest.mark.skipif(not Path(r"C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe").is_file(),
+                               reason="needs 32-bit PowerShell (Jet 4.0 OLE DB)")
+
+
+@needs_jet
+def test_sbidata_glazing_read_through_jet_gives_every_stored_u():
+    # access-parser reads SBIDATA's (Jet 3) glazing table as empty rows; the Jet driver reads it.
+    # With the model's own database every one of Office2's 20 windows has the U BSim stored.
+    db, m = Database(EXAMPLES / "SBIDATA.disdb"), Model.load(EXAMPLES / "Office2.disxml")
+    assert db.glazing_readable and db.glazing["a10"]["cnt_r_value"] == 2.1 and db.glazing["a10"]["a0"] == 0.71
+    for c in m.objects("WINDOOR"):
+        t = W.window_type(db, field_text(m.by_rid(field_text(c, "of_type")), "sfb"))
+        assert not t["problems"]
+        assert W.window_u(m, c, t)["u"] == pytest.approx(float(field_text(c, "u_value")), abs=1e-4)
+    assert len(m.objects("WINDOOR")) == 20
 
 
 @needs_db

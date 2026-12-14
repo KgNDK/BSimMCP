@@ -30,15 +30,35 @@ BSim's kildekode (kun læst) og kontrolleret mod værdier, BSim selv har gemt.
 
 ## Kontrol
 
-- U for 18 af de 20 vinduer i `examples/Office2.disxml` regnes præcis som det, BSim har gemt
-  (`tests/test_windows.py`). De to sidste (Dør, Gangvindue) har fået en anden type bagefter uden
-  at BSim har regnet U om.
+- U for alle 20 vinduer i `examples/Office2.disxml` regnes præcis som det, BSim har gemt, med
+  modellens egen database SBIDATA (`tests/test_windows.py`). Med BSim2011.disdb passer 18. (Rettet
+  2026-12-14: før stod her, at Dør og Gangvindue havde fået en anden type uden at blive regnet om.
+  De passer, når rudedata læses fra SBIDATA.)
 - `BSimCLI --resave` regner **ikke** vinduers U om, den skriver bare det, der står i filen.
   Simuleringen gør (`ImportFromDB` kalder `CalcUValue` for alle konstruktioner). Det U, som
   `set_window` skriver, er derfor til visning og `check_model`. Simuleringen bruger sit eget.
 - `glazing_material` i `BSim2011.disdb` (Jet 4) er læst række for række med access-parser og med
-  Microsofts 32-bit Jet ODBC-driver: alle 37 rækker er ens. I `SBIDATA.disdb` (Jet 3) læses
-  tabellen som tomme rækker. Så afviser værktøjerne med en besked om at bruge en nyere database.
+  Microsofts 32-bit Jet ODBC-driver: alle 37 rækker er ens. I `SBIDATA.disdb` (Jet 3) læser
+  access-parser tabellen som tomme rækker. Så læses den i stedet med Jet 4.0 OLE DB i 32-bit
+  PowerShell (`adapter/dbwrite.ps1`, mode read). Kun hvor den driver mangler, afvises databasen.
+
+## Nye vinduestyper: make_window
+
+- Skrives som `make_construction` (en kopi af databasen ved siden af den nye model, eller med
+  `in_place` modellens egen database efter backup). Rækker: `building_element` og `layer` i den
+  rækkefølge, `CalcResistAndThick` læser: rude (tykkelse = ψ), karm (tykkelse = bredde i m) og evt.
+  panel (tykkelse = % af arealet inden for karmen). Et panel kræver en karm med U > 0, ellers læser
+  BSim panelet som karm.
+- Nye materialer: `material` + `glazing_material` (`cnt_r_value` = Ug, `lin_therm_resist` = LT,
+  `a0` = g, `a1`-`a3` = 0 som for alle ruder i BSim's databaser) eller `frame_material` (`u_value`).
+  En rudes sfb skal begynde med `a` (`aMCP.G001`), en karms må ikke (`MCP.F001`), fordi BSim skelner
+  på første bogstav (`EXPORT.CPP`). `glazing_material_ex`/`_st` (vinkeltabeller) bruges ikke.
+- **Verificeret med BSimCLI 8.26.12.1 (2026-12-14):** 31.01.10 bygget som ny type (ny rude med Ug
+  2,1, g 0,71, LT 0,75, ψ 0,06, karm b3 150 mm og panel c0 50 %) på Office2's 18 vinduer giver præcis
+  samme resultat som originalen (qSunRad 348,8 kWh, varme 2351,3 kWh, Top max 27,61 °C) og samme U.
+  Med g 0,25 falder solindfaldet i forhold til g (245,7 kWh = 697,1 · 0,25/0,71 uden panel).
+- **Fælde:** 31.01.10 i SBIDATA har et 50 % træpanel (`c0`). En ny type uden panel giver dobbelt så
+  meget glas og dobbelt så meget sol ind.
 
 ## Kendte fælder i BSim2011.disdb
 

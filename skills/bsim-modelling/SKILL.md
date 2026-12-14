@@ -165,8 +165,14 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
   og, med `windows=[...]`, det U typen giver netop de vinduer. `set_window` skifter typen i en
   kopi (`from_type` = alle vinduer med en type, eller `windows`). Bemærk karmen: en type uden
   karm (bredde 0) gør hele hullet til glas og giver mere sol ind. Typer med `problems` er
-  ufuldstændige i databasen og afvises. Databasen skal være en nyere fil (fx BSim2011.disdb);
-  rudedata i gamle Access 97-filer som SBIDATA kan ikke læses.
+  ufuldstændige i databasen og afvises. Rudedata i gamle Access 97-filer som SBIDATA læses med
+  Windows' 32-bit Jet-driver.
+- Findes vinduestypen ikke (fx en rude fra et produktblad med Ug, g og LT), så lav den med
+  `make_window`: rude (`glazing`), ψ (`psi`), karm (`frame`, `frame_width` i m) og for døre panel
+  (`panel`, `panel_percent`). Hver af dem kan være et materiale fra `search_materials(kind=…)` eller
+  nye værdier. Den skrives i databasen som `make_construction`. `make_material` laver et enkelt nyt
+  materiale (konstruktion, rude eller karm). Husk panelet, når en dør eller et vindue erstattes:
+  31.01.10 i SBIDATA har 50 % træpanel, og uden det kommer dobbelt så meget sol ind.
 
 ## Vejrfil og periode
 

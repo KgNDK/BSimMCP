@@ -348,3 +348,27 @@ Lavet på grenen `vinduer` fra `main`. 387 tests grønne med BSimCLI 8.26.12.1.
 
 ### Opstart
 - `.python-version` (3.14): `uv` valgte en 32-bit Python, som `ifcopenshell` ikke findes til, og serveren startede ikke.
+
+## Nye opbygninger, materialer og vinduestyper i databasen (2026-12-14)
+Lavet på grenen `konstruktioner` fra `vinduer`.
+
+- **Ønske:** "lave nye konstruktioner ud fra materialerne i biblioteket" og "automatisk lave nye
+  konstruktioner og ligge dem ind i databasen".
+- **Fundet i BSim's kilde:** BSimCLI sletter lag og materialer i modellen før kørsel
+  (`Building::RemoveDBElements`, `DISMDL/SPAC2.cpp:456`) og henter alle opbygninger fra databasen
+  efter sfb. `docs/constructions.md` sagde før, at lag i modellen blev brugt. Det er rettet.
+- **Database-skrivning:** `adapter/dbwrite.ps1` læser og skriver `.disdb` med Jet 4.0 OLE DB i
+  32-bit PowerShell (findes i alle Windows), alle rækker i én transaktion. Som standard skrives i
+  en kopi af databasen ved siden af den nye model, som peges på kopien; `in_place=true` skriver i
+  modellens egen database efter backup.
+- **Nye værktøjer (nu 48):** `search_materials` (konstruktion, rude, karm), `make_material`,
+  `make_construction` (lag af eksisterende eller nye materialer) og `make_window` (rude, ψ, karm,
+  panel; eksisterende eller nye materialer).
+- **Glasdata fra Access 97:** SBIDATA's `glazing_material` læses nu med Jet-driveren. Med
+  modellens egen database passer U for alle 20 vinduer i Office2 (før 18 med BSim2011.disdb; den
+  gamle forklaring på de to sidste var forkert).
+- **Verificeret med BSimCLI 8.26.12.1:**
+  - Ny væg (MCP.001): `--resave` giver samme R, tykkelse og U; loggen deler isoleringen i 5 × 0,05 m.
+  - 31.01.10 bygget som ny vinduestype giver præcis samme kørsel som originalen; g 0,25 i stedet
+    for 0,71 skalerer solindfaldet med g.
+- **Fælde:** 31.01.10 i SBIDATA har 50 % træpanel. En ny type uden panel giver dobbelt sol ind.

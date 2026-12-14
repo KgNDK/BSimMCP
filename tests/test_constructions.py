@@ -119,12 +119,23 @@ def test_search_materials_and_plan():
     p = K.plan_build_up(db, "Test", WALL)
     assert p["sfb"] == "MCP.001" and p["thickness"] == 0.5
     assert p["resistance"] == pytest.approx(0.1 / 2.1 + 0.25 / 0.039 + 0.15 / 2.1, rel=1e-6)
-    assert [r["order"] for r in p["rows"]] == [0, 1, 2]
+    assert [v["order"] for tab, v in p["rows"] if tab == "layer"] == [0, 1, 2]
+    assert [tab for tab, _ in p["rows"]] == ["building_element", "layer", "layer", "layer"]
+    # a new material inside a layer: material + construction_material rows, then the build-up
+    p = K.plan_build_up(db, "PIR", [{"material": {"name": "PIR 022", "lambda": 0.022, "density": 30, "cp": 1400},
+                                     "thickness": 0.2}])
+    assert p["new_materials"][0]["sfb"] == "MCP.M001" and p["resistance"] == pytest.approx(0.2 / 0.022)
+    assert [tab for tab, _ in p["rows"]] == ["material", "construction_material", "building_element", "layer"]
 
 
 @pytest.mark.parametrize("layers, sfb, msg", [
     ([{"material": "nothing like this", "thickness": 0.1}], None, "No construction material"),
-    ([{"material": "wool", "thickness": 0.1}], None, "matches 4 materials"),
+    ([{"material": "wool", "thickness": 0.1}], None, "matches 4 construction materials"),
+    ([{"material": {"name": "X", "lambda": 0.03, "density": 30}, "thickness": 0.1}], None, "give cp"),
+    ([{"material": {"name": "X", "lambda": 0, "density": 30, "cp": 1000}, "thickness": 0.1}], None, "outside"),
+    ([{"material": {"name": "X", "sfb": "aX", "lambda": 0.03, "density": 30, "cp": 1000}, "thickness": 0.1}],
+     None, "must not start with 'a'"),
+    ([{"material": "a10", "thickness": 0.1}], None, "not a construction material"),
     ([{"material": "m11", "thickness": 250}], None, "metres"),
     ([{"material": "m11"}], None, "material and thickness"),
     ([], None, "at least one layer"),
@@ -192,3 +203,78 @@ def test_bsimcli_reads_the_new_build_up(office_own_db, tmp_path):
     assert [field_text(a, "u_value") for a, _ in pairs] == [field_text(b, "u_value") for _, b in pairs]
     el = next(e for e in bsim.objects("CONSTRUCTION_ELEMENT") if field_text(e, "sfb") == "MCP.001")
     assert float(field_text(el, "resistance")) == pytest.approx(6.5293, rel=1e-4)
+
+
+@needs_jet
+def test_make_material_then_use_it(office_own_db):
+    d = server.make_material(str(office_own_db), "construction",
+                             {"name": "PIR 022", "lambda": 0.022, "density": 30, "cp": 1400})
+    assert d["ok"], d
+    assert d["material"]["sfb"] == "MCP.M001" and d["database_is_copy"] and "next" in d
+    hits = server.search_materials(d["output"], "PIR")["materials"]
+    assert hits == [{"sfb": "MCP.M001", "name": "PIR 022", "lambda": 0.022, "density": 30.0, "cp": 1400.0}]
+    d2 = server.make_construction(d["output"], "Væg PIR", [{"material": "PIR 022", "thickness": 0.2}],
+                                  constructions=["Construction56"])
+    assert d2["ok"] and d2["build_up"]["R"] == pytest.approx(0.2 / 0.022, rel=1e-5)
+    r = server.make_material(str(office_own_db), "glazing", {"name": "X", "sfb": "MCP.X", "ug": 1, "g": 0.5, "lt": 0.7})
+    assert not r["ok"] and "start with 'a'" in r["error"]
+
+
+@needs_jet
+def test_make_window_new_pane_and_frame(office_own_db):
+    from bsim_mcp.adapter import windows as W
+    d = server.make_window(str(office_own_db), "3-lags træ/alu",
+                           glazing={"name": "3-lags 0,5", "ug": 0.5, "g": 0.45, "lt": 0.68}, psi=0.04,
+                           frame={"name": "Træ/alu", "u": 1.1}, frame_width=0.1, from_type="31.01.10")
+    assert d["ok"], d
+    assert [x["sfb"] for x in d["new_materials"]] == ["aMCP.G001", "MCP.F001"]
+    assert d["type"]["ug"] == 0.5 and d["type"]["g"] == 0.45 and d["type"]["lt"] == 0.68 and "problems" not in d["type"]
+    assert d["changed"] == 18
+    m, db = Model.load(d["output"]), K.Database(d["database"])
+    t = W.window_type(db, "MCP.001")
+    for c in m.objects("WINDOOR"):
+        if field_text(m.by_rid(field_text(c, "of_type")), "sfb") == "MCP.001":
+            assert float(field_text(c, "u_value")) == pytest.approx(W.window_u(m, c, t)["u"], rel=1e-5)
+    # an existing pane and frame by name, with a panel: a door
+    d = server.make_window(str(office_own_db), "Dør", glazing="4-9-LwE4", psi=0.06, frame="Wood, pine/fir 600",
+                           frame_width=0.15, panel={"name": "Panel", "u": 0.8}, panel_percent=60)
+    assert d["ok"] and "output" in d and "changed" not in d, d
+    w = W.window_type(K.Database(d["database"]), d["type"]["sfb"])
+    assert (w["ug"], w["ur"], w["df"], w["uf"], w["pct"]) == (2.1, 1.3, 0.15, 0.8, 60)
+
+
+@pytest.mark.parametrize("kw, msg", [
+    ({"glazing": "Wood, pine/fir 600"}, "No glazing material"),
+    ({"glazing": "a10", "panel": {"name": "P", "u": 1}, "panel_percent": 50}, "needs a frame"),
+    ({"glazing": "a10", "frame_width": 0.1}, "needs a frame material"),
+    ({"glazing": "a10", "psi": 2}, "outside"),
+    ({"glazing": {"name": "G", "ug": 1, "g": 1.5, "lt": 0.7}}, "outside"),
+    ({"glazing": "a10", "windows": ["Construction56"]}, "not a window"),
+])
+def test_make_window_refusals(office_own_db, kw, msg):
+    r = server.make_window(str(office_own_db), "X", **kw)
+    assert not r["ok"] and msg in r["error"], r
+    assert sorted(p.name for p in office_own_db.parent.iterdir()) == ["Office2.disxml", "SBIDATA.disdb"]
+
+
+@pytest.mark.bsim
+@needs_jet
+def test_bsimcli_simulates_a_new_window_type(office_own_db, tmp_path):
+    # 31.01.10 rebuilt as a new type (new pane with the same values, its frame b3 and panel c0)
+    # simulates exactly as the original; with g 0.25 instead of 0.71 the sun in scales with g
+    def new(g, name):
+        d = server.make_window(str(office_own_db), f"Kopi {g}", glazing={"name": f"g {g}", "ug": 2.1, "g": g, "lt": 0.75},
+                               psi=0.06, frame="b3", frame_width=0.15, panel="c0", panel_percent=50,
+                               from_type="31.01.10", output_path=str(tmp_path / name))
+        assert d["ok"], d
+        return d["output"]
+
+    def zone(p):
+        r = server.run_simulation(str(p))
+        assert r["ok"], r
+        z = server.summarize_results(r["run_dir"])["objects"]["ThermalZone246"]
+        return z["qSunRad"]["sum_kWh"], z["qHeating"]["sum_kWh"], z["Top"]["max"]
+
+    orig, same, low = zone(office_own_db), zone(new(0.71, "same.disxml")), zone(new(0.25, "low.disxml"))
+    assert same == orig
+    assert low[0] == pytest.approx(orig[0] * 0.25 / 0.71, rel=0.01)
