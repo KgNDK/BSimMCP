@@ -48,7 +48,9 @@ BSimCLI on Windows. Always work from the model's full path.
   run_simulation -> summarize_results / results_series -> compare the variants.
 - Before check_model/check_results ask the user what each zone is (room types, e.g. kontor or
   klasselokale); give the guideline source of every limit you quote.
-- u_value cannot be set; change the build-up (search_constructions + set_construction) or, for
+- u_value cannot be set; change the build-up (search_constructions + set_construction; a new
+  build-up: search_materials + make_construction, new materials inline or with make_material;
+  a new window type with its own Ug, g, LT and frame: make_window) or, for
   windows and doors, the type (search_windows shows each pane's U, g and light transmittance,
   and the U it gives a given window; set_window applies it).
 - Every BSim system can be made with add_system (zone systems, and shading/shutters on windows),
@@ -1120,6 +1122,210 @@ def set_construction(path: str, build_up: str, constructions: list[str] | None =
     return out
 
 
+@tool("read", "Søg materialer")
+def search_materials(path: str, text: str | None = None, kind: str = "construction",
+                     database: str | None = None) -> dict:
+    """Search the materials in BSim's database (the model's own .disdb unless database is given)
+    by sfb code or name words, e.g. "wool" or "concrete". kind: construction (lambda W/mK,
+    density, cp; layers of walls, roofs, floors), glazing (panes: centre U ug, g, light
+    transmittance lt), frame (frames and panels: U) or all. Use them in make_construction and
+    make_window; make a new one with make_material."""
+    from bsim_mcp.adapter import constructions as K
+    try:
+        source = Path(path).expanduser().resolve()
+        db = K.database_for(_load(str(source)), source, database)
+        hits = K.search_materials(db, text, kind)
+    except (K.DatabaseError, ModelError, OSError) as e:
+        return _error(e)
+    return {"ok": True, "database": str(db.path), "count": len(hits), "materials": hits[:80],
+            **({"note": f"showing 80 of {len(hits)}; narrow the text"} if len(hits) > 80 else {})}
+
+
+def _write_database(path: str, plan_fn, in_place: bool, output_path: str | None, apply_fn=None) -> dict:
+    """Shared by make_material / make_construction / make_window. plan_fn(db) -> plan with rows;
+    the rows go into a copy of the model's database next to the new model (which then points at
+    it), or with in_place into the model's own database after a backup. apply_fn(model, db) may
+    change the model further and returns (result, added, fields). A copy is removed on failure."""
+    import shutil
+    from datetime import datetime
+    from bsim_mcp.adapter import constructions as K
+    new_db = None
+    try:
+        source = Path(path).expanduser().resolve()
+        m = _load(str(source))
+        db = K.database_for(m, source)
+        plan = plan_fn(db)
+        if output_path:
+            out = Path(output_path).expanduser()
+            target = next_version_path(source, out) if out.is_dir() else out
+        else:
+            target = next_version_path(source)
+        added, fields, backup = set(), set(), None
+        if in_place:
+            backup = db.path.with_name(f"{db.path.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
+            try:
+                shutil.copy2(db.path, backup)
+            except OSError as e:
+                raise K.DatabaseError(f"Cannot back up {db.path} ({e}); give in_place=false to write a copy") from None
+            K.write_rows(db.path, plan)
+            target_db = db.path
+        else:
+            new_db = target.with_suffix(".disdb")
+            if new_db.exists():
+                raise ModelError(f"{new_db} already exists; give another output_path")
+            shutil.copy2(db.path, new_db)
+            K.write_rows(new_db, plan)
+            target_db = new_db
+            proj = m.objects("DIS_PROJECT")[0]
+            proj.find("database").text = str(new_db)
+            fields.add((proj.get("rid"), "database"))
+        written = K.Database(target_db)
+        result = apply_fn(m, written) if apply_fn else None
+        if result:
+            added |= result["added"]
+            fields |= result["fields"]
+        saved = None
+        if fields or added:
+            saved, _, _ = _save_structural(source, m, str(target), added, set(), fields)
+    except (K.DatabaseError, ModelError, OSError) as e:
+        if new_db is not None and new_db.exists():
+            new_db.unlink()
+        return _error(e)
+    out = {"ok": True, "database": str(target_db), "database_is_copy": not in_place, "_plan": plan,
+           "_result": result, "_db": written}
+    if backup:
+        out["database_backup"] = str(backup)
+    if saved:
+        out.update({"output": str(saved), "input_unchanged": str(source)})
+    return out
+
+
+def _finish(out: dict, extra: dict, next_hint: str) -> dict:
+    out.pop("_plan", None), out.pop("_result", None), out.pop("_db", None)
+    out.update(extra)
+    if "output" not in out:
+        out["next"] = "the model is unchanged; " + next_hint
+    elif "changed" not in out:
+        out["next"] = "the new model points at the database copy; " + next_hint
+    return out
+
+
+@tool("write", "Nyt materiale i databasen (kopi)")
+def make_material(path: str, kind: str, material: dict, in_place: bool = False,
+                  output_path: str | None = None) -> dict:
+    """Add a NEW material to BSim's database. kind and material:
+    - construction: {"name": "PIR 022", "lambda": 0.022 (W/mK), "density": 30 (kg/m³), "cp": 1400 (J/kgK)}
+    - glazing (a pane): {"name": "3-lags 0,5", "ug": 0.5 (centre U, W/m²K), "g": 0.5, "lt": 0.7,
+      "diffuse_transm": 0 (optional)}; g is used at all angles, as for every pane in BSim's databases
+    - frame (frame or panel): {"name": "Alu/træ", "u": 1.1 (W/m²K)}
+    Optional "sfb" (default MCP.M001 / aMCP.G001 / MCP.F001; glazing must start with 'a', the
+    others must not: that is how BSim tells panes from frames). Where it is written: as in
+    make_construction (default a copy of the model's database next to a new model version that
+    points at it; in_place=true: the model's own database after a backup). Use the material in
+    make_construction or make_window."""
+    from bsim_mcp.adapter import constructions as K
+    out = _write_database(path, lambda db: K.plan_material(db, kind, material), in_place, output_path)
+    if not out["ok"]:
+        return out
+    pl = out["_plan"]
+    return _finish(out, {"material": {k: v for k, v in pl.items() if k not in ("rows", "absent")}},
+                   "use the material in make_construction or make_window on that model")
+
+
+@tool("write", "Ny opbygning i databasen (kopi)")
+def make_construction(path: str, name: str, layers: list[dict], constructions: list[str] | None = None,
+                      from_element: str | None = None, sfb: str | None = None, in_place: bool = False,
+                      output_path: str | None = None) -> dict:
+    """Make a NEW build-up (wall, roof, floor) from materials, write it into a database and
+    optionally give it to constructions in a COPY of the model.
+    name: up to 50 characters, e.g. "Ydervæg 250 mm mineraluld". layers, outside (or top) first:
+    [{"material": "m11" or a name from search_materials, or a NEW material
+    {"name", "lambda", "density", "cp"}, "thickness": 0.25 (metres), "resistance": 0 (optional
+    extra m²K/W, e.g. for a cavity)}]. sfb: the new code (default MCP.001, MCP.002, ...).
+    BSimCLI always takes build-ups from the database by sfb (layers in the model are thrown away
+    before a run), so the build-up is written as rows in building_element and layer:
+    - default: into a copy of the model's database next to the new model (<model>__vN.disdb), and
+      the new model points at that copy; the original database is not changed;
+    - in_place=true: into the model's own database (a backup .bak-<time> is made first), so
+      other models using it see the new build-up too. Refused if the file cannot be written.
+    constructions / from_element as in set_construction; without them the build-up is only added
+    to the database (use set_construction later). R, thickness and U are computed as BSim does."""
+    from bsim_mcp.adapter import constructions as K
+    targets = bool(constructions or from_element)
+    sfbs = []
+
+    def plan(db):
+        pl = K.plan_build_up(db, name, layers, sfb)
+        sfbs.append(pl["sfb"])
+        if targets:  # fail before anything is written
+            K._pick_targets(_load(str(Path(path).expanduser().resolve())), constructions, from_element)
+        return pl
+
+    def apply(m, db):
+        return K.replace(m, db, sfbs[0], constructions, from_element) if targets else None
+
+    out = _write_database(path, plan, in_place, output_path, apply)
+    if not out["ok"]:
+        return out
+    pl, r = out["_plan"], out["_result"]
+    extra = {"build_up": {"sfb": pl["sfb"], "name": pl["name"], "thickness": pl["thickness"],
+                          "R": pl["resistance"], "layers": pl["layers"]}}
+    if pl["new_materials"]:
+        extra["new_materials"] = pl["new_materials"]
+    if r:
+        extra.update({"element": r["element"], "changed": len(r["changes"]), "constructions": r["changes"][:20]})
+        if r["u_left_to_bsim"]:
+            extra["note"] = ("U not written for " + ", ".join(r["u_left_to_bsim"][:5]) + ": a surface resistance "
+                             "is left to BSim's defaults; BSimCLI computes U when simulating")
+    return _finish(out, extra, "give the build-up to constructions with set_construction")
+
+
+@tool("write", "Ny vinduestype i databasen (kopi)")
+def make_window(path: str, name: str, glazing: str | dict, psi: float = 0.0, frame: str | dict | None = None,
+                frame_width: float = 0.0, panel: str | dict | None = None, panel_percent: float = 0.0,
+                windows: list[str] | None = None, from_type: str | None = None, sfb: str | None = None,
+                in_place: bool = False, output_path: str | None = None) -> dict:
+    """Make a NEW window or door type, write it into a database and optionally give it to windows
+    in a COPY of the model. glazing: an existing pane (sfb or name, search_materials kind=glazing)
+    or a new one {"name", "ug" (centre U), "g", "lt"}. psi: the pane edge's linear loss (W/mK).
+    frame: an existing frame material or a new one {"name", "u"}, with frame_width (m, seen from
+    outside). panel (doors): a frame-kind material or {"name", "u"} covering panel_percent % of
+    the area inside the frame. sfb: default MCP.001, MCP.002, ...
+    Written as rows in building_element and layer (glazing, frame, panel: the layer order BSim
+    reads) and, for new materials, in material and glazing_material / frame_material. Where it
+    is written: as in make_construction (default a copy of the database next to the new model;
+    in_place=true: the model's own database after a backup). windows / from_type as in
+    set_window; each window's U is then written as BSim computes it from its size."""
+    from bsim_mcp.adapter import constructions as K
+    from bsim_mcp.adapter import windows as W
+    targets = bool(windows or from_type)
+    sfbs = []
+
+    def plan(db):
+        pl = K.plan_window(db, name, glazing, psi, frame, frame_width, panel, panel_percent, sfb)
+        sfbs.append(pl["sfb"])
+        if targets:
+            W._pick(_load(str(Path(path).expanduser().resolve())), windows, from_type)
+        return pl
+
+    def apply(m, db):
+        w = W.window_type(db, sfbs[0])
+        if w["problems"]:
+            raise K.DatabaseError("The new type reads back with problems: " + "; ".join(w["problems"]))
+        return W.replace(m, db, sfbs[0], windows, from_type) if targets else None
+
+    out = _write_database(path, plan, in_place, output_path, apply)
+    if not out["ok"]:
+        return out
+    pl, r = out["_plan"], out["_result"]
+    extra = {"type": W.summary(W.window_type(out["_db"], pl["sfb"]))}
+    if pl["new_materials"]:
+        extra["new_materials"] = pl["new_materials"]
+    if r:
+        extra.update({"element": r["element"], "changed": len(r["changes"]), "windows": r["changes"][:30]})
+    return _finish(out, extra, "give the type to windows with set_window")
+
+
 # ---- windows and doors ---------------------------------------------------------------------------
 
 @tool("read", "Søg vinduestyper")
@@ -1141,8 +1347,8 @@ def search_windows(path: str, text: str | None = None, windows: list[str] | None
         m = _load(str(source))
         db = K.database_for(m, source, database)
         if not db.glazing_readable:
-            raise K.DatabaseError(f"The glazing data in {db.path.name} cannot be read (an old Access 97 file); "
-                                  "give database=<a newer .disdb such as BSim2011.disdb from the BSim installation>")
+            raise K.DatabaseError(f"The glazing data in {db.path.name} cannot be read (an old Access 97 file and no "
+                                  "32-bit Jet driver); give database=<a newer .disdb such as BSim2011.disdb from the BSim installation>")
         hits = W.search(db, text)
         used: dict[str, int] = {}
         for w in m.objects("WINDOOR"):

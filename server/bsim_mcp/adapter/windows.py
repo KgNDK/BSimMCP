@@ -240,8 +240,8 @@ def replace(model: Model, db: Database, sfb: str, windows: list[str] | None, fro
     with that sfb is reused, otherwise one is added (a copy of an existing one with the database's
     sfb and name). Each window's U is written as BSim computes it."""
     if not db.glazing_readable:
-        raise DatabaseError(f"The glazing data in {db.path.name} cannot be read (an old Access 97 file); "
-                            "use a newer database such as BSim2011.disdb from the BSim installation")
+        raise DatabaseError(f"The glazing data in {db.path.name} cannot be read (an old Access 97 file and "
+                            "no 32-bit Jet driver); use a newer database such as BSim2011.disdb from the BSim installation")
     if sfb not in db.elements:
         raise DatabaseError(f"No building element with sfb '{sfb}' in {db.path.name}")
     if not is_window(db, sfb):

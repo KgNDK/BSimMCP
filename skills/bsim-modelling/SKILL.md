@@ -35,6 +35,7 @@ Pluginnet styrer BSimCLI (8.26.12.1) og læser og skriver modellens STEP-XML. An
 | Ændr brugstid, profil eller ferie for ét system | `set_schedule(path, system, hours=…, days=…, profile=…, close_weeks=…)` |
 | Giv et system en hel ugeplan | `set_week_schedule(path, system, periods=[…], close_weeks=…)` |
 | Anden opbygning (U-værdi) | `search_constructions(path, "21.10")`, `set_construction(path, "21.10.12", from_element="21.10.04")` |
+| Ny opbygning af materialer | `search_materials(path, "wool")`, `make_construction(path, "Ydervæg 250", layers=[{"material": "m11", "thickness": 0.25}, …], from_element="21.10.12")` |
 | Anden vinduestype (U, g, LT) | `search_windows(path, "31.01", windows=["WinS"])`, `set_window(path, "31.01.13", from_type="Door with glazing")` |
 | Vejrfil | `list_weather_files()`, `set_weather(path, "Danmark_2013.dry")` |
 | Periode | `set_period(path, "2011-01-01", "2011-12-31")` |
@@ -153,14 +154,25 @@ Kørende og netop ændrede mapper springes over. Inputmodeller ligger aldrig i d
 - `u_value` kan ikke sættes direkte. Den følger opbygningen, som BSimCLI henter fra databasen efter
   sfb-koden. Skift opbygning med `set_construction`. Find kandidater med `search_constructions`
   og sammenlign R (U ≈ 1 / (R + 0,17) for en ydervæg).
+- Findes opbygningen ikke, så lav den: `search_materials` finder materialerne, og
+  `make_construction` skriver opbygningen (lag yderst først, tykkelser i m) ind i en kopi af
+  databasen ved siden af den nye model. Modellen peges på kopien. Den oprindelige database ændres
+  kun med `in_place=true` (efter backup). Spørg brugeren før `in_place`, fordi andre modeller deler
+  databasen. Lag i selve modellen virker ikke, for BSimCLI sletter dem før kørsel.
 - `list_constructions` viser lagene. Står der en note om, at databasen afviger, bruger BSimCLI
   databasens værdier ved kørsel.
 - Vinduer og døre: `search_windows` viser hver vinduestypes rude (Ug, g, LT, ψ), karm og panel
   og, med `windows=[...]`, det U typen giver netop de vinduer. `set_window` skifter typen i en
   kopi (`from_type` = alle vinduer med en type, eller `windows`). Bemærk karmen: en type uden
   karm (bredde 0) gør hele hullet til glas og giver mere sol ind. Typer med `problems` er
-  ufuldstændige i databasen og afvises. Databasen skal være en nyere fil (fx BSim2011.disdb);
-  rudedata i gamle Access 97-filer som SBIDATA kan ikke læses.
+  ufuldstændige i databasen og afvises. Rudedata i gamle Access 97-filer som SBIDATA læses med
+  Windows' 32-bit Jet-driver.
+- Findes vinduestypen ikke (fx en rude fra et produktblad med Ug, g og LT), så lav den med
+  `make_window`: rude (`glazing`), ψ (`psi`), karm (`frame`, `frame_width` i m) og for døre panel
+  (`panel`, `panel_percent`). Hver af dem kan være et materiale fra `search_materials(kind=…)` eller
+  nye værdier. Den skrives i databasen som `make_construction`. `make_material` laver et enkelt nyt
+  materiale (konstruktion, rude eller karm). Husk panelet, når en dør eller et vindue erstattes:
+  31.01.10 i SBIDATA har 50 % træpanel, og uden det kommer dobbelt så meget sol ind.
 
 ## Vejrfil og periode
 
