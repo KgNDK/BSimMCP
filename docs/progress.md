@@ -372,3 +372,20 @@ Lavet på grenen `konstruktioner` fra `vinduer`.
   - 31.01.10 bygget som ny vinduestype giver præcis samme kørsel som originalen; g 0,25 i stedet
     for 0,71 skalerer solindfaldet med g.
 - **Fælde:** 31.01.10 i SBIDATA har 50 % træpanel. En ny type uden panel giver dobbelt sol ind.
+
+## Version 0.6.2 (2026-12-16) – adiabatiske sider vender mod egen zone
+Lavet på grenen `konstruktioner`.
+
+- **Ønske:** at en indvendig væg kan være adiabatisk, uden at der skal være et rum på den anden side.
+- **Fundet i BSim's kilde:** hver termisk zone er registreret blandt bygningens celler
+  (`SIMBUILD.CPP:739`, "To be able to find FaceSide facing tz"). En finish med `facing` = zonen
+  virker derfor. Den tidligere note i `docs/geometry.md` om, at den "sandsynligvis ikke" virkede,
+  var forkert.
+- **build_model:** en adiabatisk side er nu som standard én flade, hvis yderside vender mod rummets
+  egen zone (finish "Facing", typen `internal_wall`/`internal_floor`). Der laves ikke længere et
+  naborum. Naborum kan stadig vælges med `adiabatic_as="neighbour"`.
+- **describe_model / check_model:** sådan en flade vises som `facing zone (<zone>)` og tælles ikke
+  som klimaskærm.
+- **Verificeret med BSimCLI 8.26.12.1:** Office2's kontor genopbygget med siderne mod egen zone og
+  med naborum. Begge varianter giver samme operative temperatur som originalen i alle 8.712 timer
+  (forskel < 1e-9). 416 tests grønne.
