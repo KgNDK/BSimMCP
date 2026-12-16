@@ -1411,7 +1411,8 @@ def set_window(path: str, window_type: str, windows: list[str] | None = None, fr
 
 @tool("write", "Byg model af rum (ny fil)")
 def build_model(template: str, output_path: str, rooms: list[dict], windows: list[dict] | None = None,
-                constructions: dict[str, str] | None = None, neighbour_depth: float = 1.0) -> dict:
+                constructions: dict[str, str] | None = None, adiabatic_as: str = "self",
+                neighbour_depth: float = 1.0) -> dict:
     """Draw a NEW model from box-shaped rooms, for when there is no BSim drawing, IFC or floor
     plan to start from. template: an existing BSim model; its project, site, weather file,
     database, defaults and element types are kept, its rooms, geometry and systems are not (the
@@ -1422,9 +1423,12 @@ def build_model(template: str, output_path: str, rooms: list[dict], windows: lis
     walls as BSim draws them (BSim subtracts the walls itself for floor area and volume). Each
     room is its own thermal zone unless several share a zone name. Rooms that touch must share
     whole sides (same size); that side becomes an internal wall or floor. A side listed in
-    adiabatic gets a neighbour room behind it (neighbour_depth deep) that follows the zone's
-    temperature, as in BSim's example Office2; all other free sides face outside (walls, roof,
-    floor to outside air).
+    adiabatic (one inside the building, towards rooms not modelled) faces the room's own zone:
+    its outside finish has Facing = the zone, so both sides exchange heat with the zone and no
+    heat leaves (internal_wall/internal_floor build-up, half its thickness off the room as for a
+    shared wall). adiabatic_as="neighbour" instead puts a neighbour room behind the side
+    (neighbour_depth deep) that follows the zone's temperature, as BSim's example Office2 does.
+    All other free sides face outside (walls, roof, floor to outside air).
     windows: [{"room": "Klasse", "wall": "south", "width": 2.2, "height": 1.8, "sill": 0.9,
     "count": 3}] spaced evenly, or with "offset" (m from the wall's left end seen from outside;
     with count, "spacing" between them), optional "type" (window type sfb, see search_windows),
@@ -1433,7 +1437,7 @@ def build_model(template: str, output_path: str, rooms: list[dict], windows: lis
     internal_floor, window; unset roles use the template's DEFAULTS. Change any of them afterwards
     with set_construction / set_window. No systems are made: add them with add_system.
     Verified: Office2's office rebuilt with this tool simulates hour by hour identically to the
-    original (docs/geometry.md)."""
+    original, both ways (docs/geometry.md)."""
     from bsim_mcp.adapter import constructions as K
     from bsim_mcp.adapter import geometry as G
     try:
@@ -1449,7 +1453,7 @@ def build_model(template: str, output_path: str, rooms: list[dict], windows: lis
             db = K.database_for(m, source)
         except K.DatabaseError:
             db = None
-        r = G.build(m, rooms, windows, constructions, float(neighbour_depth), db)
+        r = G.build(m, rooms, windows, constructions, float(neighbour_depth), db, adiabatic_as)
         if db is not None and target.parent != source.parent:  # keep the database findable from the new place
             for p in m.objects("DIS_PROJECT"):
                 if p.find("database") is not None:

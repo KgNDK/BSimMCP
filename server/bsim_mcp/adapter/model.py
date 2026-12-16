@@ -357,6 +357,15 @@ class Model:
                 return "within zone" if a == b else "between zones"
             other = a if not a.startswith("zone ") else b
             return f"to adjacent room ({other})"
+        # The outside side's finish faces a zone (BSim: finish "Facing"): heat goes to that zone,
+        # not outside (SIMBUILD.CPP:866-873); a side facing its own zone is adiabatic.
+        free = [s.get("rid") for s in self.refs(face[0], "has_face_side")
+                if field_text(s, "faces_cell") in ("", NULL)]
+        for fin in self.refs(construction, "has_finish"):
+            if field_text(fin, "represented_by") in free:
+                z = self.refs(fin, "facing")
+                if z:
+                    return f"facing zone ({field_text(z[0], 'id')})"
         # Building envelope. Envelope of a room outside any zone is marked: it does not bound a zone.
         suffix = "" if not rooms or rooms[0][1].startswith("zone ") else f" of adjacent room ({rooms[0][1]})"
         zr = self._face_z(face[0])

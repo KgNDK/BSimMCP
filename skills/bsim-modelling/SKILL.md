@@ -302,8 +302,12 @@ Når der ikke findes en BSim-tegning, IFC eller plantegning, kan modellen tegnes
   gør rummet større med forskellen, og byg igen.
 - Rum, der rører hinanden, skal dele hele sider. Siden bliver indervæg eller etageadskillelse.
   Delvis berøring afvises: del rummet i to.
-- `adiabatic: ["north", "floor", ...]` giver et naborum bag siden, der følger zonens temperatur
-  (som i BSim's Office2). Øvrige frie sider vender mod det fri: ydervæg, tag, gulv mod udeluft.
+- `adiabatic: ["north", "floor", ...]` er til sider inde i bygningen, mod rum der ikke modelleres.
+  Siden vender mod rummets egen zone (finish "Facing" = zonen, som i BSim's GUI), så den ikke taber
+  varme og ikke bliver en ekstra bygning. Den får typen `internal_wall` eller `internal_floor`.
+  `adiabatic_as="neighbour"` giver i stedet et naborum bag siden, der følger zonens temperatur (som
+  BSim's Office2). Begge giver samme resultat. Øvrige frie sider vender mod det fri: ydervæg, tag
+  og gulv mod udeluft. Vinduer kan ikke sidde i en adiabatisk side.
 - Vinduer: `{"room", "wall", "width", "height", "sill", "count"}` fordeles jævnt, eller med
   `offset` fra væggens venstre ende set udefra. `type` (sfb, se `search_windows`) og
   `overhang: {"depth", "distance"}` kan gives.

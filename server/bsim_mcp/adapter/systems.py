@@ -142,7 +142,7 @@ def _zone_elements(m: Model, zone, tags=("CONSTRUCTION", "WINDOOR")) -> list:
 
 def _external(m: Model, el) -> bool:
     b = m.boundary(el)
-    return not (b in ("within zone", "between zones") or b.startswith("to adjacent"))
+    return not (b in ("within zone", "between zones") or b.startswith(("to adjacent", "facing zone")))
 
 
 def _owners(m: Model, key: str, kind: C.Kind, where: str) -> list:
