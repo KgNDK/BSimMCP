@@ -26,11 +26,27 @@ Filen skal have korrekt topologi:
   Vinduets sider får væggens celler i samme rækkefølge (`TOP3D.cpp:359-377`).
 - Udhæng og sideskærme er kun tal: `RELATIVE_POSITION` depth og distance (`SIMWIN.CPP:138-153`).
 
-**Adiabatiske sider:** et rum uden zone med `behave_like` = en zone er en virtuel zone, der følger
-zonens temperatur (`SIMBUILD.CPP:668-689`, `:1262-1275`). Det er sådan BSim's eksempel Office2
-modellerer naborum, og sådan `build_model` gør en side adiabatisk: et naborum bag siden.
-En finish med `facing` = en zone blev fravalgt. `SIMBUILD.CPP:859-865` slår zonen op blandt
-cellerne og finder den derfor sandsynligvis ikke.
+**Adiabatiske sider: fladen vender mod sin egen zone (standard).** En side, der ligger inde i
+bygningen mod rum, der ikke modelleres, bliver én flade. Fladens yderside har ingen celle, og
+finishen på ydersiden har `facing` = rummets egen zone. Det svarer til "Facing" på en finish i
+BSim's GUI (`DISVIEW/propdlg.cpp:362`).
+- `SimBuilding` registrerer hver termisk zone blandt sine celler: `AddCell(theZone, (Cell*)tz)`
+  med kommentaren "To be able to find FaceSide facing tz" (`SIMBUILD.CPP:739`).
+- Fladens anden side slås derfor op som zonen (`:866-873`, `:1079-1083`). Begge sider udveksler
+  varme med den samme zone, som en indervæg inden for en zone gør. Der går ingen varme ud.
+- Den indre skal tager halvdelen af tykkelsen, som mod et naborum (`SPAC2.cpp` `InwardOffset`).
+- Ydersidens overgangsmodstand er en indvendig. For gulv og loft er de byttet om
+  (`ENCL.cpp` `Finish::Rcomb`).
+- Fladen får typen `internal_wall` eller `internal_floor`. Vinduer i en adiabatisk side afvises.
+- `describe_model` og `check_model` viser den som `facing zone (<zone>)`, ikke som ydervæg.
+
+Den tidligere note i denne fil, at `facing` "sandsynligvis ikke" virker, var forkert. Linje 739
+var overset.
+
+**Med naborum (`adiabatic_as="neighbour"`):** et rum uden zone med `behave_like` = zonen er en
+virtuel zone, der følger zonens temperatur (`SIMBUILD.CPP:668-689`, `:1262-1275`). Sådan
+modellerer BSim's eksempel Office2 naborum. Det giver et ekstra rum (`neighbour_depth` dybt) bag
+hver adiabatisk side.
 
 ## Byggeren
 
@@ -51,10 +67,10 @@ cellerne og finder den derfor sandsynligvis ikke.
 ## Kontrol
 
 - `tests/test_geometry.py::test_rebuilt_office_simulates_like_bsims_own` bygger Office2's kontor
-  (3,6 × 6 × 3 m, sydvæg med to vinduer og udhæng, naborum på de fem andre sider) og kører det
-  uden systemer sammen med originalen uden systemer. Med de samme overgangsmodstande, som Office2
-  har sat i hånden, er den operative temperatur ens i alle 8.712 timer (forskel 0,0). Solindfaldet
-  er også ens.
+  (3,6 × 6 × 3 m, sydvæg med to vinduer og udhæng, adiabatisk på de fem andre sider) og kører det
+  uden systemer sammen med originalen uden systemer. Begge varianter køres: siderne mod egen zone
+  og naborum. Med de samme overgangsmodstande, som Office2 har sat i hånden, er den operative
+  temperatur ens i alle 8.712 timer (forskel < 1e-9) i begge. Solindfaldet er også ens.
 - `net_floor_area` og `net_volume` for samme kontor er 19,587 m² og 54,844 m³. Det er præcis BSim's
   egen indre skal i Office2.
 - `test_topology_is_what_bsim_needs`: hver celle er lukket (hver kant bruges af præcis to flader),

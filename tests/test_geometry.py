@@ -26,9 +26,9 @@ def template(tmp_path):
     return tmp_path / "Office2.disxml"
 
 
-def _office(windows=OFFICE_WINDOWS):
+def _office(windows=OFFICE_WINDOWS, adiabatic_as="self"):
     m = Model.load(EXAMPLES / "Office2.disxml")
-    r = G.build(m, [OFFICE], windows, OFFICE_CONS, 1.0, Database(EXAMPLES / "SBIDATA.disdb"))
+    r = G.build(m, [OFFICE], windows, OFFICE_CONS, 1.0, Database(EXAMPLES / "SBIDATA.disdb"), adiabatic_as)
     return m, r
 
 
@@ -57,13 +57,33 @@ def test_topology_is_what_bsim_needs():
     for w in wins:  # the window's sides face the same cells as the wall's, in the same order
         ws = field_text(m.refs(w, "represented_by")[0], "has_face_side").split()
         assert [field_text(m.by_rid(s), "faces_cell") for s in ws] == [field_text(m.by_rid(s), "faces_cell") for s in host]
-    assert field_text(m.by_id("Office_room")[0], "behave_like") == m.by_id("Office")[0].get("rid")
+    zone = m.by_id("Office")[0].get("rid")
+    assert field_text(m.by_id("Office_room")[0], "behave_like") == zone
+    assert len(m.objects("ROOM")) == 1  # no neighbour rooms: the adiabatic sides face the zone itself
+    for side in ("west", "east", "north", "floor", "ceiling"):
+        c = m.by_id(f"Office_{side}")[0]
+        fins = m.refs(c, "has_finish")
+        assert [field_text(f, "facing") for f in fins] == [NULL, zone]  # the outside side faces Office
+        assert field_text(m.by_rid(field_text(fins[1], "represented_by")), "faces_cell") == NULL
+        assert m.boundary(c) == "facing zone (Office)"
+    assert field_text(m.refs(m.by_id("Office_south")[0], "has_finish")[1], "facing") == NULL
+    roles = {f["construction"]: f["role"] for f in r["faces"]}
+    assert roles["Office_west"] == "internal_wall" and roles["Office_floor"] == "internal_floor"
+    assert roles["Office_south"] == "external_wall"
+    assert [f.get("facing") for f in r["faces"]].count("Office") == 5
+
+
+def test_neighbour_rooms_on_request():
+    m, r = _office(adiabatic_as="neighbour")
+    assert m.validate() == [] and len(m.objects("ROOM")) == 6
     assert field_text(m.by_id("Office_adj_west")[0], "behave_like") == m.by_id("Office")[0].get("rid")
+    assert not any(field_text(f, "facing") not in ("", NULL) for f in m.objects("FINISH"))
 
 
-def test_net_size_matches_bsims_inner_shell():
+@pytest.mark.parametrize("adiabatic_as", ["self", "neighbour"])
+def test_net_size_matches_bsims_inner_shell(adiabatic_as):
     # BSim's own inner shell of Office2's office: floor 19.587 m², volume 54.8437 m³
-    _, r = _office(windows=None)
+    _, r = _office(windows=None, adiabatic_as=adiabatic_as)
     room = r["rooms"][0]
     assert room["net_floor_area"] == 19.587 and room["net_volume"] == pytest.approx(54.8437, abs=1e-3)
 
@@ -74,7 +94,9 @@ def test_net_size_matches_bsims_inner_shell():
     ([{"id": "A", "width": 4, "depth": 4, "height": 3}, {"id": "B", "x": 4, "width": 4, "depth": 6, "height": 3}],
      None, "touch only partly"),
     ([{"id": "A", "width": 4, "depth": 4, "height": 3, "adiabatic": ["east"]},
-      {"id": "B", "x": 4, "width": 4, "depth": 4, "height": 3}], None, "overlap"),
+      {"id": "B", "x": 4, "width": 4, "depth": 4, "height": 3}], None, "adiabatic but 'B' is behind it"),
+    ([{"id": "A", "width": 4, "depth": 4, "height": 3, "adiabatic": ["south"]}],
+     [{"room": "A", "wall": "south", "width": 1, "height": 1}], "is adiabatic; windows go in outside walls"),
     ([{"id": "A", "width": 4, "depth": 4, "height": 3, "adiabatic": ["up"]}], None, "Unknown side"),
     ([{"id": "A", "width": 4, "depth": 4, "height": 3}], [{"room": "A", "wall": "south", "width": 5, "height": 1}],
      "does not fit"),
@@ -91,6 +113,15 @@ def test_refusals(rooms, windows, msg):
     m = Model.load(EXAMPLES / "Office2.disxml")
     with pytest.raises(ModelError, match=msg):
         G.build(m, rooms, windows)
+
+
+def test_refusals_with_neighbour_rooms():
+    m = Model.load(EXAMPLES / "Office2.disxml")
+    with pytest.raises(ModelError, match="overlap"):
+        G.build(m, [{"id": "A", "width": 4, "depth": 4, "height": 3, "adiabatic": ["east"]},
+                    {"id": "B", "x": 4, "width": 4, "depth": 4, "height": 3}], adiabatic_as="neighbour")
+    with pytest.raises(ModelError, match="adiabatic_as must be"):
+        G.build(m, [OFFICE], adiabatic_as="mirror")
 
 
 def test_window_placement_seen_from_outside():
@@ -120,9 +151,11 @@ def test_two_zones_share_a_wall(template, tmp_path):
 
 
 @pytest.mark.bsim
-def test_rebuilt_office_simulates_like_bsims_own(template, tmp_path):
+@pytest.mark.parametrize("adiabatic_as", ["self", "neighbour"])
+def test_rebuilt_office_simulates_like_bsims_own(template, tmp_path, adiabatic_as):
     """Office2's office without systems, and the same office built from a box with the same surface
-    resistances, give the same operative temperature every hour of the year."""
+    resistances, give the same operative temperature every hour of the year: with the adiabatic
+    sides facing the zone itself and with neighbour rooms behind them."""
     orig = Model.load(template)
     for z in orig.objects("THERMAL_ZONE"):
         z.find("has_service").text = ""
@@ -136,7 +169,7 @@ def test_rebuilt_office_simulates_like_bsims_own(template, tmp_path):
         orig._remove_element(orig.by_rid(rid))
     orig.save_as(tmp_path / "orig.disxml")
 
-    built, _ = _office()
+    built, _ = _office(adiabatic_as=adiabatic_as)
     want = {"Office_floor": ("0.13", "0.12"), "Office_ceiling": ("0.13", "0.13"), "Office_south": ("0.13", "0.04"),
             "Office_west": ("0.13", "0.13"), "Office_east": ("0.13", "0.13"), "Office_north": ("0.13", "0.13")}
     for c in built.objects("CONSTRUCTION"):

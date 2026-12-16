@@ -15,9 +15,14 @@ see docs/geometry.md:
 - A window is its own FACE in the wall's plane, not a hole in the wall: the wall's construction
   lists it in includes_segments and the simulation subtracts its area (SIMBUILD.CPP:890-901,
   997-1033). Its sides take the cells of the wall's sides in list order (TOP3D.cpp:359-377).
-- A room in no thermal zone with behave_like = a zone is a virtual zone that follows that zone's
-  temperature (SIMBUILD.CPP:668-689, 1262-1275). That is how a face is made adiabatic: a
-  neighbour room behind it, as BSim's own example Office2 does.
+- An adiabatic side faces its own zone: one face whose outside FACE_SIDE has no cell and whose
+  FINISH there has facing = the zone (BSim's GUI: finish "Facing"). SimBuilding registers every
+  thermal zone among its cells (SIMBUILD.CPP:739) so the face's other side resolves to the zone
+  (:859-873, :1079-1083): both sides then exchange heat with the same zone, as an internal wall
+  within a zone does. The inner shell takes half the thickness (SPAC2.cpp InwardOffset) and the
+  outside surface resistance is an inside one, floor and roof swapped (ENCL.cpp Finish::Rcomb).
+  The alternative (adiabatic_as="neighbour"): a room in no thermal zone with behave_like = the
+  zone behind the side, as BSim's example Office2 does (SIMBUILD.CPP:668-689, 1262-1275).
 - Overhangs are numbers only: RELATIVE_POSITION depth and distance (SIMWIN.CPP:138-153).
 Directions: x east, y north, z up (BSim's model axes with BUILDING rotation 0).
 """
@@ -86,8 +91,13 @@ def _num(d: dict, key: str, default=None, positive=False) -> float:
     return v
 
 
-def plan(rooms: list[dict], neighbour_depth: float = 1.0) -> list[Box]:
-    """The boxes: the rooms, plus a neighbour box behind every adiabatic side."""
+ADIABATIC_AS = ("self", "neighbour")
+
+
+def plan(rooms: list[dict], neighbour_depth: float = 1.0, adiabatic_as: str = "self") -> list[Box]:
+    """The boxes: the rooms, plus (adiabatic_as="neighbour") a neighbour box behind every adiabatic side."""
+    if adiabatic_as not in ADIABATIC_AS:
+        raise ModelError(f"adiabatic_as must be one of {', '.join(ADIABATIC_AS)}, not {adiabatic_as!r}")
     if not rooms:
         raise ModelError("Give at least one room")
     boxes, ids = [], set()
@@ -103,7 +113,7 @@ def plan(rooms: list[dict], neighbour_depth: float = 1.0) -> list[Box]:
         zone = str(r.get("zone") or rid)
         boxes.append(Box(rid, (x, y, z), (x + w, y + d, z + h), zone,
                          adiabatic={side_name(s) for s in r.get("adiabatic") or []}))
-    for b in list(boxes):
+    for b in list(boxes) if adiabatic_as == "neighbour" else []:
         for s in sorted(b.adiabatic):
             lo, hi = list(b.lo), list(b.hi)
             axis, end = {"west": (0, 0), "east": (0, 1), "south": (1, 0), "north": (1, 1),
@@ -220,18 +230,28 @@ def _inward(side: str) -> tuple:
             "floor": (0, 0, 1), "ceiling": (0, 0, -1)}[side]
 
 
+def _self_facing(f: dict) -> bool:
+    """A free side the room lists as adiabatic (with adiabatic_as="self" no box is behind it)."""
+    return len(f["boxes"]) == 1 and f["boxes"][0][1] in f["boxes"][0][0].adiabatic
+
+
 def _role(f: dict) -> str:
     cells = [b for b, _ in f["boxes"]]
+    inside = len(cells) == 2 or _self_facing(f)
     if f["axis"] != 2:
-        return "internal_wall" if len(cells) == 2 else "external_wall"
-    if len(cells) == 2:
+        return "internal_wall" if inside else "external_wall"
+    if inside:
         return "internal_floor"
     return "ground_floor" if f["boxes"][0][1] == "floor" else "roof"
 
 
-def _surface_r(side: str | None) -> float:
+def _surface_r(side: str | None, facing_of: str | None = None) -> float:
+    """BSim's default surface resistance of a face side (Finish::Rcomb). side None: the outside;
+    facing_of: the room's side when the outside faces a zone (an inside one, floor and roof swapped)."""
     if side is None:
-        return R_OUT
+        if facing_of is None:
+            return R_OUT
+        return R_ROOF if facing_of == "floor" else R_FLOOR if facing_of == "ceiling" else R_INS
     return R_FLOOR if side == "floor" else R_ROOF if side == "ceiling" else R_INS
 
 
@@ -354,16 +374,23 @@ def element_for(m: Model, db, role: str, sfb: str | None, defaults: dict) -> str
 
 
 def build(m: Model, rooms: list[dict], windows: list[dict] | None = None, constructions: dict | None = None,
-          neighbour_depth: float = 1.0, db=None) -> dict:
-    """Replace the template's building with box rooms. Returns a summary."""
+          neighbour_depth: float = 1.0, db=None, adiabatic_as: str = "self") -> dict:
+    """Replace the template's building with box rooms. Returns a summary. Adiabatic sides face
+    their own zone (adiabatic_as="self") or get a neighbour room behind them ("neighbour")."""
     from bsim_mcp.adapter import windows as W
 
     constructions = {k: v for k, v in (constructions or {}).items() if v}
     bad = set(constructions) - set(ROLES)
     if bad:
         raise ModelError(f"Unknown construction role(s) {sorted(bad)}; use {', '.join(ROLES)}")
-    boxes = plan(rooms, neighbour_depth)
+    boxes = plan(rooms, neighbour_depth, adiabatic_as)
     faces = _faces(boxes)
+    for f in faces:
+        if len(f["boxes"]) == 2:
+            for (b, s), (o, _) in (f["boxes"], f["boxes"][::-1]):
+                if s in b.adiabatic and o.zone is not None:
+                    raise ModelError(f"The {s} side of '{b.id}' is adiabatic but '{o.id}' is behind it; "
+                                     "a side shared with another room is an internal wall or floor already")
     by_id = {b.id: b for b in boxes}
     wins = []
     for w in windows or []:
@@ -371,6 +398,8 @@ def build(m: Model, rooms: list[dict], windows: list[dict] | None = None, constr
         if b is None or b.zone is None:
             raise ModelError(f"Window for unknown room {w.get('room')!r}")
         for side, pts, area in window_rects(b, w):
+            if side in b.adiabatic:
+                raise ModelError(f"The {side} wall of '{b.id}' is adiabatic; windows go in outside walls")
             wins.append({"box": b, "side": side, "pts": pts, "area": area, "spec": w})
     _check_window_overlaps(wins)
 
@@ -436,6 +465,7 @@ def build(m: Model, rooms: list[dict], windows: list[dict] | None = None, constr
             c = cells[b.id].find("bounded_by")
             c.text = " ".join([*(c.text or "").split(), side.get("rid")])
             sides.append((side, s))
+        facing = zones[f["boxes"][0][0].zone] if _self_facing(f) else None
         if len(sides) == 1:
             out = wr.new("FACE_SIDE", {"locked": "0", "has_normal": NULL, "faces_cell": NULL,
                                        "has_face": face.get("rid")}, "FaceSide")
@@ -450,12 +480,14 @@ def build(m: Model, rooms: list[dict], windows: list[dict] | None = None, constr
                                        "displacement": "0", "hz0": "0"})
         for s, sname in sides:
             fin = wr.new("FINISH", {"r": "0", "z": "0", "rc": "0", "filtration": "0", "represented_by": s.get("rid"),
-                                    "made_of": NULL, "facing": NULL}, "Finish")
+                                    "made_of": NULL,
+                                    "facing": facing.get("rid") if facing is not None and sname is None else NULL},
+                         "Finish")
             finishes.append(fin.get("rid"))
         cons.find("has_finish").text = " ".join(finishes)
         te = m.by_rid(of_type)
         R = float(field_text(te, "resistance") or 0)
-        u = 1.0 / (R + sum(_surface_r(sn) for _, sn in sides))
+        u = 1.0 / (R + sum(_surface_r(sn, f["boxes"][0][1] if facing is not None else None) for _, sn in sides))
         for x in cons:
             if x.tag == "u_value":
                 x.text = f"{u:.6g}"
@@ -470,9 +502,10 @@ def build(m: Model, rooms: list[dict], windows: list[dict] | None = None, constr
         for b, s in f["boxes"]:
             host_of[(b.id, s)] = (cons, face, sides)
             # Room::CalcInnerShell: the full thickness towards outside, half towards another room
-            offsets[(b.id, s)] = thick if len(f["boxes"]) == 1 else thick / 2
+            offsets[(b.id, s)] = thick if len(f["boxes"]) == 1 and facing is None else thick / 2
         summary_faces.append({"construction": field_text(cons, "id"), "role": role, "area": round(area, 3),
-                              "type": field_text(te, "name") or field_text(te, "id")})
+                              "type": field_text(te, "name") or field_text(te, "id"),
+                              **({"facing": field_text(facing, "id")} if facing is not None else {})})
 
     # windows
     win_out = []

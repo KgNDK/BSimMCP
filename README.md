@@ -200,7 +200,7 @@ Revit (`.rvt`) og DWG kan ikke læses direkte. Eksportér IFC fra Revit, og udsk
 | `set_week_schedule` | En hel ugeplan for ét system i ét kald: perioder i rækkefølge med egen tid og dagprofil eller styring (fx hverdage, lørdag, natsænkning, sommernatkøling) og evt. ferielukning. Viser timer pr. år pr. periode og advarer om perioder, der aldrig kører |
 | `set_construction` | Ny opbygning til vægge, tage eller gulve. Tykkelse, R og U regnes som i BSim |
 | `make_construction` | Laver en ny opbygning af materialer (eksisterende eller nye) og lagtykkelser og skriver den ind i databasen (en kopi ved siden af modellen, eller med `in_place` modellens egen database efter backup). Kan give den til konstruktioner med det samme |
-| `build_model` | Tegner en ny model af kasseformede rum ud fra mål: zoner, vægge mod hinanden, adiabatiske sider (naborum, der følger zonen), vinduer og udhæng. Projekt, vejr, database og typer kommer fra en skabelon. Kontrolleret mod BSim's eget Office2 time for time |
+| `build_model` | Tegner en ny model af kasseformede rum ud fra mål: zoner, vægge mod hinanden, adiabatiske sider (vender mod rummets egen zone, eller naborum efter ønske), vinduer og udhæng. Projekt, vejr, database og typer kommer fra en skabelon. Kontrolleret mod BSim's eget Office2 time for time |
 | `set_window` | Ny vinduestype (rude + karm) fra databasen til vinduer og døre. Hvert vindues U regnes ud fra dets størrelse som i BSim |
 | `make_window` | Laver en ny vinduestype (rude med Ug, g og LT, ψ, karm med U og bredde, evt. panel) og skriver den ind i databasen som `make_construction`. Kan give den til vinduer med det samme |
 | `make_material` | Nyt materiale i databasen: konstruktionsmateriale (λ, densitet, cp), rude (Ug, g, LT) eller karm/panel (U) |
